@@ -19,7 +19,7 @@ Add the following dependency to your project's `pom.xml`:
 <dependency>
     <groupId>io.github.jukejuke</groupId>
     <artifactId>jk-tool</artifactId>
-    <version>0.0.5</version>
+    <version>0.0.7</version>
 </dependency>
 ```
 
@@ -1079,6 +1079,14 @@ System.out.println("Data list: " + pageResponse.getRecords());
 - **Qiniu Cloud Object Storage**: `src/main/java/io/github/jukejuke/qiniu/`
 
 - **API Response Wrapper**: `src/main/java/io/github/jukejuke/api/`
+
+- **MySQL Utility**: `src/main/java/io/github/jukejuke/tool/mysql/`
+
+- **Image Processing**: `src/main/java/io/github/jukejuke/tool/image/`
+
+- **Math Calculation**: `src/main/java/io/github/jukejuke/tool/math/`
+
+- **ZIP Compression**: `src/main/java/io/github/jukejuke/tool/zip/`
 
 ### Test Module
 

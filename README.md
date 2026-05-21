@@ -19,7 +19,7 @@ JK Tool 是一个基于 Java 的工具库，提供了丰富的功能模块，包
 <dependency>
     <groupId>io.github.jukejuke</groupId>
     <artifactId>jk-tool</artifactId>
-    <version>0.0.5</version>
+    <version>0.0.7</version>
 </dependency>
 ```
 
@@ -33,7 +33,7 @@ implementation 'io.github.jukejuke:jk-tool:0.0.5'
 
 点击以下链接，下载 `jk-tool-X.X.X.jar` 即可：
 
-- [Maven中央库](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.5/)
+- [Maven中央库](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.7/)
 
 ## 核心功能模块
 
@@ -966,6 +966,139 @@ processManager.stopProcess(process);
 System.out.println("进程终止成功");
 ```
 
+### MySQL工具
+
+提供MySQL数据库操作的便捷封装，支持连接池管理、SQL执行和查询功能：
+
+```java
+// 方式1：从默认配置文件初始化
+MysqlUtils.init();
+
+// 方式2：从指定配置文件初始化
+MysqlUtils.init("mysql.properties");
+
+// 方式3：使用配置对象初始化
+MysqlConfig config = new MysqlConfig();
+config.setUrl("jdbc:mysql://localhost:3306/test");
+config.setUser("root");
+config.setPass("password");
+config.setShowSql(true);
+config.setFormatSql(true);
+config.setShowParams(true);
+MysqlUtils.init(config);
+
+// 执行更新操作
+int affectedRows = MysqlUtils.update("INSERT INTO users(name, age) VALUES (?, ?)", "张三", 25);
+System.out.println("影响行数：" + affectedRows);
+
+// 执行查询操作
+List<Map<String, Object>> users = MysqlUtils.selectList("SELECT * FROM users WHERE age > ?", 18);
+for (Map<String, Object> user : users) {
+    System.out.println("用户ID: " + user.get("id") + ", 姓名: " + user.get("name"));
+}
+
+// 查询单条记录
+Map<String, Object> user = MysqlUtils.selectOne("SELECT * FROM users WHERE id = ?", 1);
+if (user != null) {
+    System.out.println(user);
+}
+
+// 从文件读取SQL并执行
+List<Map<String, Object>> result = MysqlUtils.selectListFromFile("query.sql");
+
+// 从资源文件读取SQL并执行
+List<Map<String, Object>> resourceResult = MysqlUtils.selectListFromResource("sql/query.sql");
+
+// 关闭连接池
+MysqlUtils.shutdown();
+```
+
+### 图片处理工具
+
+提供图片压缩和缩放功能：
+
+```java
+// 压缩图片（保持原尺寸，默认质量0.8）
+boolean success = ImageUtils.compressImage("input.jpg", "output.jpg");
+
+// 指定压缩质量
+boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.7f);
+
+// 指定最大宽度（等比例缩放）
+boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920);
+
+// 指定最大宽度和高度
+boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920, 1080);
+
+// 压缩到指定大小（KB）
+boolean success = ImageUtils.compressImageToSize("input.jpg", "output.jpg", 500); // 最大500KB
+```
+
+### 数学计算工具
+
+提供 BigDecimal 数学计算工具，避免浮点精度问题：
+
+```java
+// BigDecimal 运算
+BigDecimal a = new BigDecimal("10.5");
+BigDecimal b = new BigDecimal("3.2");
+
+// 加法
+BigDecimal sum = BigDecimalMath.add(a, b);
+
+// 减法
+BigDecimal diff = BigDecimalMath.subtract(a, b);
+
+// 乘法
+BigDecimal product = BigDecimalMath.multiply(a, b);
+
+// 除法（默认精度10位）
+BigDecimal quotient = BigDecimalMath.divide(a, b);
+
+// 除法（指定精度）
+BigDecimal quotient = BigDecimalMath.divide(a, b, 4);
+
+// 比较运算
+boolean greater = BigDecimalMath.greaterThan(a, b);
+boolean less = BigDecimalMath.lessThan(a, b);
+boolean equal = BigDecimalMath.equals(a, b);
+
+// 四舍五入
+BigDecimal rounded = BigDecimalMath.round(a, 2);
+
+// 最大值/最小值
+BigDecimal max = BigDecimalMath.max(a, b);
+BigDecimal min = BigDecimalMath.min(a, b);
+
+// 类型转换
+BigDecimal bd = BigDecimalMath.toBigDecimal("123.45");
+int intValue = BigDecimalMath.toInt(bd);
+double doubleValue = BigDecimalMath.toDouble(bd);
+```
+
+### ZIP压缩工具
+
+提供文件和目录的压缩与解压功能：
+
+```java
+// 压缩单个文件
+boolean success = ZipUtils.zipFile("file.txt", "file.zip");
+
+// 压缩目录
+boolean success = ZipUtils.zipDirectory("documents/", "documents.zip");
+
+// 压缩多个文件或目录
+String[] sources = {"file1.txt", "file2.txt", "images/"};
+boolean success = ZipUtils.zipFiles(sources, "archive.zip");
+
+// 解压ZIP文件
+boolean success = ZipUtils.unzip("archive.zip", "dest/");
+
+// 指定字符集（解决中文乱码问题）
+boolean success = ZipUtils.zipFile("file.txt", "file.zip", StandardCharsets.UTF_8);
+boolean success = ZipUtils.unzip("archive.zip", "dest/", StandardCharsets.UTF_8);
+```
+
 ### 许可证管理
 
 #### 硬件信息获取
@@ -1078,6 +1211,14 @@ System.out.println("数据列表：" + pageResponse.getRecords());
 - **七牛云对象存储**：`src/main/java/io/github/jukejuke/qiniu/`
 
 - **API响应封装**：`src/main/java/io/github/jukejuke/api/`
+
+- **MySQL工具**：`src/main/java/io/github/jukejuke/tool/mysql/`
+
+- **图片处理**：`src/main/java/io/github/jukejuke/tool/image/`
+
+- **数学计算**：`src/main/java/io/github/jukejuke/tool/math/`
+
+- **ZIP压缩**：`src/main/java/io/github/jukejuke/tool/zip/`
 
 ### 测试模块
 
