@@ -27,6 +27,7 @@ logs/
 # IDEA特定文件
 *.iws
 *.ipr
+AGENTS.md
 
 # Eclipse特定文件
 .classpath
