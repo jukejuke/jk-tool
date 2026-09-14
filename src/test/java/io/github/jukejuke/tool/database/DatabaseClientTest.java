@@ -3,7 +3,12 @@ package io.github.jukejuke.tool.database;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +40,7 @@ class DatabaseClientTest {
                 "name VARCHAR(100) NOT NULL," +
                 "age INT," +
                 "email VARCHAR(100))");
+        client.update("TRUNCATE TABLE users");
     }
 
     @AfterEach
@@ -108,5 +114,213 @@ class DatabaseClientTest {
         manager.closeAll();
         assertTrue(client1.isClosed());
         assertTrue(client2.isClosed());
+    }
+
+    @Test
+    void testWriteSqlToFile(@TempDir Path tempDir) throws IOException {
+        String testSql = "SELECT * FROM test WHERE id = ?";
+        File tempFile = tempDir.resolve("test.sql").toFile();
+
+        client.writeSqlToFile(testSql, tempFile.getAbsolutePath());
+
+        String readBack = client.readSqlFromFile(tempFile.getAbsolutePath());
+        assertEquals(testSql, readBack);
+    }
+
+    @Test
+    void testWriteSqlToFileAppend(@TempDir Path tempDir) throws IOException {
+        String sql1 = "SELECT * FROM table1;";
+        String sql2 = "SELECT * FROM table2;";
+        File tempFile = tempDir.resolve("test_append.sql").toFile();
+
+        client.writeSqlToFile(sql1, tempFile.getAbsolutePath());
+        client.writeSqlToFile(sql2, tempFile.getAbsolutePath(), true);
+
+        String content = client.readSqlFromFile(tempFile.getAbsolutePath());
+        assertTrue(content.contains(sql1));
+        assertTrue(content.contains(sql2));
+    }
+
+    @Test
+    void testReadSqlFromFile(@TempDir Path tempDir) throws IOException {
+        String sqlContent = "SELECT * FROM users ORDER BY id";
+        File tempFile = tempDir.resolve("test_read.sql").toFile();
+        java.nio.file.Files.writeString(tempFile.toPath(), sqlContent, StandardCharsets.UTF_8);
+
+        String sql = client.readSqlFromFile(tempFile.getAbsolutePath());
+        assertEquals(sqlContent, sql);
+    }
+
+    @Test
+    void testReadSqlFromFileWithCharset(@TempDir Path tempDir) throws IOException {
+        String sqlContent = "SELECT * FROM users WHERE name = '张三'";
+        File tempFile = tempDir.resolve("test_charset.sql").toFile();
+        java.nio.file.Files.writeString(tempFile.toPath(), sqlContent, StandardCharsets.UTF_8);
+
+        String sql = client.readSqlFromFile(tempFile.getAbsolutePath(), StandardCharsets.UTF_8);
+        assertEquals(sqlContent, sql);
+    }
+
+    @Test
+    void testReadSqlFromInvalidFile() {
+        assertThrows(IOException.class, () -> {
+            client.readSqlFromFile("non_existent_file.sql");
+        });
+    }
+
+    @Test
+    void testReadSqlFromResource() throws IOException {
+        String sql = client.readSqlFromResource("test_select_users.sql");
+        assertNotNull(sql);
+        assertTrue(sql.contains("SELECT * FROM users"));
+    }
+
+    @Test
+    void testReadSqlFromResourceWithCharset() throws IOException {
+        String sql = client.readSqlFromResource("test_select_users.sql", StandardCharsets.UTF_8);
+        assertNotNull(sql);
+        assertTrue(sql.contains("SELECT * FROM users"));
+    }
+
+    @Test
+    void testReadSqlFromInvalidResource() {
+        assertThrows(IOException.class, () -> {
+            client.readSqlFromResource("non_existent_resource.sql");
+        });
+    }
+
+    @Test
+    void testSelectListFromFile(@TempDir Path tempDir) throws IOException, SQLException {
+        String sqlContent = "SELECT * FROM users ORDER BY id";
+        File tempFile = tempDir.resolve("test_select.sql").toFile();
+        java.nio.file.Files.writeString(tempFile.toPath(), sqlContent, StandardCharsets.UTF_8);
+
+        List<Map<String, Object>> users = client.selectListFromFile(tempFile.getAbsolutePath());
+        assertNotNull(users);
+    }
+
+    @Test
+    void testSelectOneFromFile(@TempDir Path tempDir) throws IOException, SQLException {
+        client.update("INSERT INTO users (name, age, email) VALUES (?, ?, ?)",
+                "FileUser", 40, "file@example.com");
+
+        String sqlContent = "SELECT * FROM users WHERE name = ?";
+        File tempFile = tempDir.resolve("test_select_one.sql").toFile();
+        java.nio.file.Files.writeString(tempFile.toPath(), sqlContent, StandardCharsets.UTF_8);
+
+        Map<String, Object> user = client.selectOneFromFile(tempFile.getAbsolutePath(), "FileUser");
+        assertNotNull(user);
+        assertEquals("FileUser", user.get("NAME"));
+    }
+
+    @Test
+    void testSelectListFromResource() throws IOException, SQLException {
+        List<Map<String, Object>> users = client.selectListFromResource("test_select_users.sql");
+        assertNotNull(users);
+    }
+
+    @Test
+    void testSelectOneFromResource() throws IOException, SQLException {
+        client.update("INSERT INTO users (name, age, email) VALUES (?, ?, ?)",
+                "ResourceUser", 45, "resource@example.com");
+
+        Map<String, Object> user = client.selectOneFromResource("test_select_users.sql");
+        assertNotNull(user);
+    }
+
+    @Test
+    void testUpdateFromFile(@TempDir Path tempDir) throws IOException, SQLException {
+        client.update("INSERT INTO users (name, age, email) VALUES (?, ?, ?)",
+                "UpdateFromFile", 50, "old@example.com");
+
+        String sqlContent = "UPDATE users SET age = ?, email = ? WHERE name = ?";
+        File tempFile = tempDir.resolve("test_update.sql").toFile();
+        java.nio.file.Files.writeString(tempFile.toPath(), sqlContent, StandardCharsets.UTF_8);
+
+        int result = client.updateFromFile(tempFile.getAbsolutePath(),
+                51, "new@example.com", "UpdateFromFile");
+        assertEquals(1, result);
+
+        Map<String, Object> user = client.selectOne("SELECT * FROM users WHERE name = ?",
+                "UpdateFromFile");
+        assertNotNull(user);
+        assertEquals(51, user.get("AGE"));
+        assertEquals("new@example.com", user.get("EMAIL"));
+    }
+
+    @Test
+    void testUpdateFromResource() throws IOException, SQLException {
+        client.update("INSERT INTO users (name, age, email) VALUES (?, ?, ?)",
+                "UpdateFromResource", 55, "old_resource@example.com");
+
+        int result = client.updateFromResource("test_update_user.sql",
+                56, "new_resource@example.com", "UpdateFromResource");
+        assertEquals(1, result);
+
+        Map<String, Object> user = client.selectOne("SELECT * FROM users WHERE name = ?",
+                "UpdateFromResource");
+        assertNotNull(user);
+        assertEquals(56, user.get("AGE"));
+        assertEquals("new_resource@example.com", user.get("EMAIL"));
+    }
+
+    @Test
+    void testWriteSqlToFileNullSql() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            client.writeSqlToFile(null, "test.sql");
+        });
+    }
+
+    @Test
+    void testWriteSqlToFileEmptyPath() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            client.writeSqlToFile("SELECT 1", "");
+        });
+    }
+
+    @Test
+    void testReadSqlFromFileEmptyPath() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            client.readSqlFromFile("");
+        });
+    }
+
+    @Test
+    void testReadSqlFromResourceEmptyPath() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            client.readSqlFromResource("");
+        });
+    }
+
+    @Test
+    void testGetActiveConnections() {
+        assertTrue(client.getActiveConnections() >= 0);
+    }
+
+    @Test
+    void testGetIdleConnections() {
+        assertTrue(client.getIdleConnections() >= 0);
+    }
+
+    @Test
+    void testIsClosed() {
+        assertFalse(client.isClosed());
+        client.close();
+        assertTrue(client.isClosed());
+    }
+
+    @Test
+    void testConstructorWithUrlUserPass() throws SQLException {
+        DatabaseClient newClient = new DatabaseClient(H2_URL, H2_USER, H2_PASS);
+        assertNotNull(newClient);
+        assertFalse(newClient.isClosed());
+        newClient.close();
+    }
+
+    @Test
+    void testConstructorWithEmptyUrl() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            new DatabaseClient("", H2_USER, H2_PASS);
+        });
     }
 }
