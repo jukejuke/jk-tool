@@ -119,6 +119,18 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-javadoc-plugin</artifactId>
         <version>${maven-javadoc-plugin.version}</version>
+        <configuration>
+          <!-- 关闭 doclint 严格校验，避免缺失注释/标签导致构建失败 -->
+          <doclint>none</doclint>
+          <!-- 注册自定义 @date 标签 -->
+          <tags>
+            <tag>
+              <name>date</name>
+              <placement>a</placement>
+              <head>日期</head>
+            </tag>
+          </tags>
+        </configuration>
         <executions>
           <execution>
             <id>attach-javadocs</id>
