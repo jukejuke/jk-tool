@@ -1,0 +1,67 @@
+package io.github.jukejuke.wecom.kf;
+
+import okhttp3.OkHttpClient;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * 企业微信获取客服账号列表使用示例
+ *
+ * @author yaosh
+ * @date 2026-12-31
+ */
+public class WeComKfAccountApiExample {
+
+    /**
+     * 演示获取客服账号列表（默认分页、指定分页及错误处理）
+     *
+     * @param args 未使用
+     */
+    public static void main(String[] args) {
+        // 替换为真实的企业微信接口凭证
+        String accessToken = "RdFdU5addaJQk5MF2TG3zSEQdPmcXYJ7ytRafobsTyhIKoiU1r4cgtRyHyQHIUWGmMjLN1qLuj-vvqtXZQwdkVbLHy6TtwXnCQvbrWXyv7vwqFG0GYHc7Qk2cacX6pN059wcYS-X1mL9SIir4JgkErMkRxactTsP_EtEA4pRtKMJ1UlO6eLmeL_2tQRLXsu2qV4_FK4pmx7a97n7tUbm7g";
+
+        // 创建接口实例，可传入自定义 OkHttpClient
+        WeComKfAccountApi api = new WeComKfAccountApi(new OkHttpClient());
+
+        try {
+            // 默认分页：offset=0，limit=100
+            WeComKfAccountApi.AccountListResponse defaultResponse = api.listAccounts(accessToken);
+            printAccounts(defaultResponse);
+
+            // 指定分页：按需翻页获取账号列表
+            WeComKfAccountApi.AccountListResponse pageResponse = api.listAccounts(accessToken, 0, 20);
+            printAccounts(pageResponse);
+        } catch (IllegalArgumentException e) {
+            System.err.println("参数错误: " + e.getMessage());
+        } catch (IOException e) {
+            System.err.println("请求异常: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 打印客服账号列表响应结果
+     *
+     * @param response 客服账号列表响应
+     */
+    private static void printAccounts(WeComKfAccountApi.AccountListResponse response) {
+        if (response.getErrcode() == null || response.getErrcode() != 0) {
+            System.out.println("获取失败，errcode: " + response.getErrcode()
+                    + "，errmsg: " + response.getErrmsg());
+            return;
+        }
+        List<WeComKfAccountApi.Account> accounts = response.getAccountList();
+        if (accounts == null || accounts.isEmpty()) {
+            System.out.println("客服账号列表为空");
+            return;
+        }
+        System.out.println("获取成功，账号数量: " + accounts.size());
+        for (WeComKfAccountApi.Account account : accounts) {
+            System.out.println("open_kfid: " + account.getOpenKfid()
+                    + "，名称: " + account.getName()
+                    + "，头像: " + account.getAvatar()
+                    + "，管理权限: " + account.getManagePrivilege());
+        }
+    }
+}
