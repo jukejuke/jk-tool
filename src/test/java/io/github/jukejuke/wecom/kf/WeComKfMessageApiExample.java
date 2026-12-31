@@ -66,7 +66,9 @@ public class WeComKfMessageApiExample {
             StringBuilder line = new StringBuilder();
             line.append("msgid: ").append(message.getMsgid())
                     .append("，类型: ").append(message.getMsgType())
-                    .append("，发送时间: ").append(message.getSendTime());
+                    .append("，发送时间: ").append(message.getSendTime())
+                    .append("，消息来源: ").append(message.getOrigin())
+                    .append("，客户UserID: ").append(message.getExternalUserid());
             if (message.getText() != null) {
                 line.append("，文本内容: ").append(message.getText().getContent());
             }
