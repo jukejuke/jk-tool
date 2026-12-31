@@ -3,6 +3,9 @@ package io.github.jukejuke.wecom.kf;
 import okhttp3.OkHttpClient;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
@@ -12,6 +15,9 @@ import java.util.List;
  * @date 2026-12-31
  */
 public class WeComKfMessageApiExample {
+
+    private static final DateTimeFormatter SEND_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /**
      * 演示分页拉取客服消息和事件并打印关键信息
@@ -66,7 +72,7 @@ public class WeComKfMessageApiExample {
             StringBuilder line = new StringBuilder();
             line.append("msgid: ").append(message.getMsgid())
                     .append("，类型: ").append(message.getMsgType())
-                    .append("，发送时间: ").append(message.getSendTime())
+                    .append("，发送时间: ").append(formatSendTime(message.getSendTime()))
                     .append("，消息来源: ").append(message.getOrigin())
                     .append("，客户UserID: ").append(message.getExternalUserid())
                     .append("，接待人员userid: ").append(message.getServicerUserid());
@@ -78,5 +84,21 @@ public class WeComKfMessageApiExample {
             }
             System.out.println(line);
         }
+    }
+
+    /**
+     * 格式化发送时间，时间戳后括号显示格式化时间
+     *
+     * @param sendTime 秒级时间戳
+     * @return 格式化结果，时间戳为空时返回 null
+     */
+    private static String formatSendTime(Long sendTime) {
+        if (sendTime == null) {
+            return "null";
+        }
+        String formatted = Instant.ofEpochSecond(sendTime)
+                .atZone(ZoneId.systemDefault())
+                .format(SEND_TIME_FORMATTER);
+        return sendTime + "(" + formatted + ")";
     }
 }
