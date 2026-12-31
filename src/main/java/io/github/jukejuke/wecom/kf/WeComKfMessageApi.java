@@ -17,10 +17,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * 企业微信-微信客服“接收消息和事件”接口封装
+ * 企业微信-微信客服消息接口封装（接收与发送）
  * 文档：https://developer.work.weixin.qq.com/document/path/94670
+ * 文档：https://developer.work.weixin.qq.com/document/path/94677
  *
  * @author yaosh
  * @date 2026-12-31
@@ -30,12 +33,34 @@ public class WeComKfMessageApi {
 
     private static final String DEFAULT_BASE_URL = "https://qyapi.weixin.qq.com";
     private static final String SYNC_MSG_PATH = "/cgi-bin/kf/sync_msg";
+    private static final String SEND_MSG_PATH = "/cgi-bin/kf/send_msg";
     private static final int DEFAULT_LIMIT = 1000;
     private static final int MAX_LIMIT = 1000;
     private static final int VOICE_FORMAT_AMR = 0;
     private static final int VOICE_FORMAT_SILK = 1;
     private static final int MAX_CURSOR_BYTES = 64;
     private static final int MAX_TOKEN_BYTES = 128;
+    private static final int MAX_MSG_ID_BYTES = 32;
+    private static final Pattern MSG_ID_PATTERN = Pattern.compile("[0-9a-zA-Z_-]+");
+    private static final Set<String> SUPPORTED_MSG_TYPES = Set.of(
+            "text", "image", "voice", "video", "file", "link",
+            "miniprogram", "msgmenu", "location", "ca_link");
+    private static final int MAX_TEXT_CONTENT_BYTES = 2048;
+    private static final int MAX_LINK_TITLE_BYTES = 128;
+    private static final int MAX_LINK_DESC_BYTES = 512;
+    private static final int MAX_LINK_URL_BYTES = 2048;
+    private static final int MAX_MINIPROGRAM_TITLE_BYTES = 64;
+    private static final int MAX_MSG_MENU_TEXT_BYTES = 1024;
+    private static final int MAX_MSG_MENU_LIST_SIZE = 50;
+    private static final int MAX_MSG_MENU_ACTION_SIZE = 10;
+    private static final int MAX_MSG_MENU_CLICK_ID_BYTES = 128;
+    private static final int MAX_MSG_MENU_CLICK_CONTENT_BYTES = 128;
+    private static final int MAX_MSG_MENU_VIEW_URL_BYTES = 2048;
+    private static final int MAX_MSG_MENU_VIEW_CONTENT_BYTES = 1024;
+    private static final int MAX_MSG_MENU_MINIPROGRAM_APPID_BYTES = 32;
+    private static final int MAX_MSG_MENU_MINIPROGRAM_PAGEPATH_BYTES = 1024;
+    private static final int MAX_MSG_MENU_MINIPROGRAM_CONTENT_BYTES = 1024;
+    private static final int MAX_MSG_MENU_TEXT_CONTENT_BYTES = 256;
     private static final MediaType JSON_MEDIA_TYPE = MediaType.get("application/json; charset=utf-8");
 
     private final OkHttpClient httpClient;
@@ -174,6 +199,807 @@ public class WeComKfMessageApi {
                 throw new IOException("解析企业微信读取客服消息响应失败：" + e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * 发送客服消息
+     *
+     * @param accessToken 调用接口凭证
+     * @param request 发送消息请求
+     * @return 发送消息响应
+     * @throws IOException 网络请求或响应解析失败时抛出
+     */
+    public SendMsgResponse sendMessage(String accessToken, SendMsgRequest request) throws IOException {
+        if (accessToken == null || accessToken.trim().isEmpty()) {
+            throw new IllegalArgumentException("访问令牌不能为空");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("发送消息请求不能为空");
+        }
+        validateSendRequest(request);
+
+        HttpUrl url = HttpUrl.get(baseUrl + SEND_MSG_PATH).newBuilder()
+                .addQueryParameter("access_token", accessToken)
+                .build();
+
+        Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("touser", request.getTouser());
+        requestBody.put("open_kfid", request.getOpenKfid());
+        if (request.getMsgid() != null && !request.getMsgid().isEmpty()) {
+            requestBody.put("msgid", request.getMsgid());
+        }
+        requestBody.put("msgtype", request.getMsgType());
+        switch (request.getMsgType()) {
+            case "text":
+                requestBody.put("text", request.getText());
+                break;
+            case "image":
+                requestBody.put("image", request.getImage());
+                break;
+            case "voice":
+                requestBody.put("voice", request.getVoice());
+                break;
+            case "video":
+                requestBody.put("video", request.getVideo());
+                break;
+            case "file":
+                requestBody.put("file", request.getFile());
+                break;
+            case "link":
+                requestBody.put("link", request.getLink());
+                break;
+            case "miniprogram":
+                requestBody.put("miniprogram", request.getMiniprogram());
+                break;
+            case "msgmenu":
+                requestBody.put("msgmenu", request.getMsgmenu());
+                break;
+            case "location":
+                requestBody.put("location", request.getLocation());
+                break;
+            case "ca_link":
+                requestBody.put("ca_link", request.getCaLink());
+                break;
+            default:
+                throw new IllegalArgumentException("不支持的消息类型：" + request.getMsgType());
+        }
+        String requestJson = JSON.toJSONString(requestBody);
+
+        Request httpRequest = new Request.Builder()
+                .url(url)
+                .post(RequestBody.create(requestJson, JSON_MEDIA_TYPE))
+                .build();
+
+        Response response;
+        try {
+            response = httpClient.newCall(httpRequest).execute();
+        } catch (IOException e) {
+            log.error("请求企业微信发送客服消息接口失败", e);
+            throw new IOException("请求企业微信发送客服消息接口失败：" + e.getMessage(), e);
+        }
+
+        try (Response resp = response) {
+            String responseBody = resp.body() == null ? "" : resp.body().string();
+            if (!resp.isSuccessful()) {
+                log.error("企业微信发送客服消息失败，HTTP状态码：{}，响应：{}", resp.code(), responseBody);
+                throw new IOException("企业微信发送客服消息失败，HTTP状态码：" + resp.code());
+            }
+            if (responseBody.trim().isEmpty()) {
+                throw new IOException("企业微信发送客服消息响应为空");
+            }
+            try {
+                SendMsgResponse result = JSON.parseObject(responseBody, SendMsgResponse.class);
+                if (result == null) {
+                    throw new IOException("解析企业微信发送客服消息响应失败");
+                }
+                return result;
+            } catch (JSONException e) {
+                log.error("解析企业微信发送客服消息响应失败，响应：{}", responseBody, e);
+                throw new IOException("解析企业微信发送客服消息响应失败：" + e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * 校验发送消息请求
+     *
+     * @param request 发送消息请求
+     */
+    private static void validateSendRequest(SendMsgRequest request) {
+        requireNonBlank(request.getTouser(), "客户UserID不能为空");
+        requireNonBlank(request.getOpenKfid(), "客服账号ID不能为空");
+        String msgid = request.getMsgid();
+        if (msgid != null && !msgid.isEmpty()) {
+            requireMaxBytes(msgid, MAX_MSG_ID_BYTES, "消息ID长度不能超过32字节");
+            if (!MSG_ID_PATTERN.matcher(msgid).matches()) {
+                throw new IllegalArgumentException("消息ID只能包含字母、数字、下划线和中划线");
+            }
+        }
+        String msgType = request.getMsgType();
+        requireNonBlank(msgType, "消息类型不能为空");
+        if (!SUPPORTED_MSG_TYPES.contains(msgType)) {
+            throw new IllegalArgumentException("不支持的消息类型：" + msgType);
+        }
+        switch (msgType) {
+            case "text": {
+                SendText text = request.getText();
+                if (text == null) {
+                    throw new IllegalArgumentException("文本消息不能为空");
+                }
+                requireNonBlank(text.getContent(), "文本消息内容不能为空");
+                requireMaxBytes(text.getContent(), MAX_TEXT_CONTENT_BYTES, "文本消息内容不能超过2048字节");
+                break;
+            }
+            case "image": {
+                SendImage image = request.getImage();
+                if (image == null) {
+                    throw new IllegalArgumentException("图片消息不能为空");
+                }
+                requireNonBlank(image.getMediaId(), "图片文件ID不能为空");
+                break;
+            }
+            case "voice": {
+                SendVoice voice = request.getVoice();
+                if (voice == null) {
+                    throw new IllegalArgumentException("语音消息不能为空");
+                }
+                requireNonBlank(voice.getMediaId(), "语音文件ID不能为空");
+                break;
+            }
+            case "video": {
+                SendVideo video = request.getVideo();
+                if (video == null) {
+                    throw new IllegalArgumentException("视频消息不能为空");
+                }
+                requireNonBlank(video.getMediaId(), "视频文件ID不能为空");
+                break;
+            }
+            case "file": {
+                SendFile file = request.getFile();
+                if (file == null) {
+                    throw new IllegalArgumentException("文件消息不能为空");
+                }
+                requireNonBlank(file.getMediaId(), "文件ID不能为空");
+                break;
+            }
+            case "link": {
+                SendLink link = request.getLink();
+                if (link == null) {
+                    throw new IllegalArgumentException("图文链接消息不能为空");
+                }
+                requireNonBlank(link.getTitle(), "图文链接标题不能为空");
+                requireMaxBytes(link.getTitle(), MAX_LINK_TITLE_BYTES, "图文链接标题不能超过128字节");
+                requireMaxBytes(link.getDesc(), MAX_LINK_DESC_BYTES, "图文链接描述不能超过512字节");
+                requireNonBlank(link.getUrl(), "图文链接地址不能为空");
+                requireMaxBytes(link.getUrl(), MAX_LINK_URL_BYTES, "图文链接地址不能超过2048字节");
+                if (!link.getUrl().regionMatches(true, 0, "http://", 0, 7)
+                        && !link.getUrl().regionMatches(true, 0, "https://", 0, 8)) {
+                    throw new IllegalArgumentException("图文链接地址必须以http://或https://开头");
+                }
+                requireNonBlank(link.getThumbMediaId(), "图文链接缩略图媒体ID不能为空");
+                break;
+            }
+            case "miniprogram": {
+                SendMiniprogram miniprogram = request.getMiniprogram();
+                if (miniprogram == null) {
+                    throw new IllegalArgumentException("小程序消息不能为空");
+                }
+                requireNonBlank(miniprogram.getAppid(), "小程序appid不能为空");
+                requireMaxBytes(miniprogram.getTitle(), MAX_MINIPROGRAM_TITLE_BYTES,
+                        "小程序消息标题不能超过64字节");
+                requireNonBlank(miniprogram.getThumbMediaId(), "小程序消息封面媒体ID不能为空");
+                requireNonBlank(miniprogram.getPagepath(), "小程序页面路径不能为空");
+                break;
+            }
+            case "msgmenu": {
+                SendMsgMenu msgMenu = request.getMsgmenu();
+                if (msgMenu == null) {
+                    throw new IllegalArgumentException("菜单消息不能为空");
+                }
+                requireMaxBytes(msgMenu.getHeadContent(), MAX_MSG_MENU_TEXT_BYTES,
+                        "菜单消息起始文本不能超过1024字节");
+                requireMaxBytes(msgMenu.getTailContent(), MAX_MSG_MENU_TEXT_BYTES,
+                        "菜单消息结束文本不能超过1024字节");
+                List<SendMsgMenuItem> menuItems = msgMenu.getList();
+                if (menuItems != null) {
+                    if (menuItems.size() > MAX_MSG_MENU_LIST_SIZE) {
+                        throw new IllegalArgumentException("菜单消息列表不能超过50项");
+                    }
+                    int actionCount = 0;
+                    for (SendMsgMenuItem menuItem : menuItems) {
+                        if (menuItem != null && ("click".equals(menuItem.getType())
+                                || "view".equals(menuItem.getType())
+                                || "miniprogram".equals(menuItem.getType()))) {
+                            actionCount++;
+                        }
+                    }
+                    if (actionCount > MAX_MSG_MENU_ACTION_SIZE) {
+                        throw new IllegalArgumentException(
+                                "菜单消息中click、view、miniprogram类型的菜单项合计不能超过10个");
+                    }
+                    for (int i = 0; i < menuItems.size(); i++) {
+                        validateMsgMenuItem(menuItems.get(i), i + 1);
+                    }
+                }
+                break;
+            }
+            case "location": {
+                SendLocation location = request.getLocation();
+                if (location == null) {
+                    throw new IllegalArgumentException("地理位置消息不能为空");
+                }
+                if (location.getLatitude() == null) {
+                    throw new IllegalArgumentException("地理位置纬度不能为空");
+                }
+                double latitude = location.getLatitude();
+                if (Double.isNaN(latitude) || latitude < -90 || latitude > 90) {
+                    throw new IllegalArgumentException("地理位置纬度必须在-90到90之间");
+                }
+                if (location.getLongitude() == null) {
+                    throw new IllegalArgumentException("地理位置经度不能为空");
+                }
+                double longitude = location.getLongitude();
+                if (Double.isNaN(longitude) || longitude < -180 || longitude > 180) {
+                    throw new IllegalArgumentException("地理位置经度必须在-180到180之间");
+                }
+                break;
+            }
+            case "ca_link": {
+                SendCaLink caLink = request.getCaLink();
+                if (caLink == null) {
+                    throw new IllegalArgumentException("获客链接消息不能为空");
+                }
+                requireNonBlank(caLink.getLinkUrl(), "获客链接地址不能为空");
+                break;
+            }
+            default:
+                throw new IllegalArgumentException("不支持的消息类型：" + msgType);
+        }
+    }
+
+    /**
+     * 校验菜单消息项
+     *
+     * @param item 菜单项
+     * @param index 菜单项序号（从1开始）
+     */
+    private static void validateMsgMenuItem(SendMsgMenuItem item, int index) {
+        String prefix = "菜单消息第" + index + "项";
+        if (item == null) {
+            throw new IllegalArgumentException(prefix + "不能为空");
+        }
+        String type = item.getType();
+        requireNonBlank(type, prefix + "类型不能为空");
+        switch (type) {
+            case "click": {
+                SendMsgMenuClick click = item.getClick();
+                if (click == null) {
+                    throw new IllegalArgumentException(prefix + "click配置不能为空");
+                }
+                if (click.getId() != null) {
+                    requireNonBlank(click.getId(), prefix + "click菜单ID不能为空");
+                    requireMaxBytes(click.getId(), MAX_MSG_MENU_CLICK_ID_BYTES,
+                            prefix + "click菜单ID不能超过128字节");
+                }
+                requireNonBlank(click.getContent(), prefix + "click菜单显示内容不能为空");
+                requireMaxBytes(click.getContent(), MAX_MSG_MENU_CLICK_CONTENT_BYTES,
+                        prefix + "click菜单显示内容不能超过128字节");
+                break;
+            }
+            case "view": {
+                SendMsgMenuView view = item.getView();
+                if (view == null) {
+                    throw new IllegalArgumentException(prefix + "view配置不能为空");
+                }
+                requireNonBlank(view.getUrl(), prefix + "view链接不能为空");
+                requireMaxBytes(view.getUrl(), MAX_MSG_MENU_VIEW_URL_BYTES,
+                        prefix + "view链接不能超过2048字节");
+                requireNonBlank(view.getContent(), prefix + "view菜单显示内容不能为空");
+                requireMaxBytes(view.getContent(), MAX_MSG_MENU_VIEW_CONTENT_BYTES,
+                        prefix + "view菜单显示内容不能超过1024字节");
+                break;
+            }
+            case "miniprogram": {
+                SendMsgMenuMiniprogram miniprogram = item.getMiniprogram();
+                if (miniprogram == null) {
+                    throw new IllegalArgumentException(prefix + "miniprogram配置不能为空");
+                }
+                requireNonBlank(miniprogram.getAppid(), prefix + "miniprogram的appid不能为空");
+                requireMaxBytes(miniprogram.getAppid(), MAX_MSG_MENU_MINIPROGRAM_APPID_BYTES,
+                        prefix + "miniprogram的appid不能超过32字节");
+                requireNonBlank(miniprogram.getPagepath(), prefix + "miniprogram的pagepath不能为空");
+                requireMaxBytes(miniprogram.getPagepath(), MAX_MSG_MENU_MINIPROGRAM_PAGEPATH_BYTES,
+                        prefix + "miniprogram的pagepath不能超过1024字节");
+                requireNonBlank(miniprogram.getContent(), prefix + "miniprogram菜单显示内容不能为空");
+                requireMaxBytes(miniprogram.getContent(), MAX_MSG_MENU_MINIPROGRAM_CONTENT_BYTES,
+                        prefix + "miniprogram菜单显示内容不能超过1024字节");
+                break;
+            }
+            case "text": {
+                SendMsgMenuText text = item.getText();
+                if (text == null) {
+                    throw new IllegalArgumentException(prefix + "text配置不能为空");
+                }
+                requireNonBlank(text.getContent(), prefix + "text内容不能为空");
+                requireMaxBytes(text.getContent(), MAX_MSG_MENU_TEXT_CONTENT_BYTES,
+                        prefix + "text内容不能超过256字节");
+                if (text.getNoNewline() != null
+                        && text.getNoNewline() != 0 && text.getNoNewline() != 1) {
+                    throw new IllegalArgumentException(prefix + "no_newline只能为0或1");
+                }
+                break;
+            }
+            default:
+                throw new IllegalArgumentException(prefix + "类型不支持：" + type);
+        }
+    }
+
+    /**
+     * 校验字符串非空且非空白
+     *
+     * @param value 待校验字符串
+     * @param message 校验失败提示
+     */
+    private static void requireNonBlank(String value, String message) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * 校验字符串 UTF-8 字节长度不超过上限
+     *
+     * @param value 待校验字符串
+     * @param maxBytes 最大字节数
+     * @param message 校验失败提示
+     */
+    private static void requireMaxBytes(String value, int maxBytes, String message) {
+        if (value != null && value.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * 发送消息请求
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgRequest {
+
+        /**
+         * 指定接收消息的客户UserID
+         */
+        private String touser;
+
+        /**
+         * 指定发送消息的客服账号ID
+         */
+        @JSONField(name = "open_kfid")
+        private String openKfid;
+
+        /**
+         * 指定消息ID，可为空
+         */
+        private String msgid;
+
+        /**
+         * 消息类型
+         */
+        @JSONField(name = "msgtype")
+        private String msgType;
+
+        /**
+         * 文本消息
+         */
+        private SendText text;
+
+        /**
+         * 图片消息
+         */
+        private SendImage image;
+
+        /**
+         * 语音消息
+         */
+        private SendVoice voice;
+
+        /**
+         * 视频消息
+         */
+        private SendVideo video;
+
+        /**
+         * 文件消息
+         */
+        private SendFile file;
+
+        /**
+         * 图文链接消息
+         */
+        private SendLink link;
+
+        /**
+         * 小程序消息
+         */
+        private SendMiniprogram miniprogram;
+
+        /**
+         * 菜单消息
+         */
+        private SendMsgMenu msgmenu;
+
+        /**
+         * 地理位置消息
+         */
+        private SendLocation location;
+
+        /**
+         * 获客链接消息
+         */
+        @JSONField(name = "ca_link")
+        private SendCaLink caLink;
+    }
+
+    /**
+     * 发送消息响应
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgResponse {
+
+        /**
+         * 返回码
+         */
+        private Integer errcode;
+
+        /**
+         * 错误码描述
+         */
+        private String errmsg;
+
+        /**
+         * 消息ID
+         */
+        private String msgid;
+    }
+
+    /**
+     * 发送文本消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendText {
+
+        /**
+         * 消息内容，最长不超过2048字节
+         */
+        private String content;
+    }
+
+    /**
+     * 发送图片消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendImage {
+
+        /**
+         * 图片文件ID
+         */
+        @JSONField(name = "media_id")
+        private String mediaId;
+    }
+
+    /**
+     * 发送语音消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendVoice {
+
+        /**
+         * 语音文件ID
+         */
+        @JSONField(name = "media_id")
+        private String mediaId;
+    }
+
+    /**
+     * 发送视频消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendVideo {
+
+        /**
+         * 视频文件ID
+         */
+        @JSONField(name = "media_id")
+        private String mediaId;
+    }
+
+    /**
+     * 发送文件消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendFile {
+
+        /**
+         * 文件ID
+         */
+        @JSONField(name = "media_id")
+        private String mediaId;
+    }
+
+    /**
+     * 发送图文链接消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendLink {
+
+        /**
+         * 标题，不超过128字节
+         */
+        private String title;
+
+        /**
+         * 描述，不超过512字节
+         */
+        private String desc;
+
+        /**
+         * 点击后跳转的链接，最长2048字节
+         */
+        private String url;
+
+        /**
+         * 缩略图媒体ID
+         */
+        @JSONField(name = "thumb_media_id")
+        private String thumbMediaId;
+    }
+
+    /**
+     * 发送小程序消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMiniprogram {
+
+        /**
+         * 小程序appid
+         */
+        private String appid;
+
+        /**
+         * 小程序消息标题，最多64字节
+         */
+        private String title;
+
+        /**
+         * 小程序消息封面媒体ID
+         */
+        @JSONField(name = "thumb_media_id")
+        private String thumbMediaId;
+
+        /**
+         * 点击消息卡片后进入的小程序页面路径
+         */
+        private String pagepath;
+    }
+
+    /**
+     * 发送菜单消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenu {
+
+        /**
+         * 起始文本，不多于1024字节
+         */
+        @JSONField(name = "head_content")
+        private String headContent;
+
+        /**
+         * 菜单项配置，不超过50个
+         */
+        private List<SendMsgMenuItem> list;
+
+        /**
+         * 结束文本，不多于1024字节
+         */
+        @JSONField(name = "tail_content")
+        private String tailContent;
+    }
+
+    /**
+     * 发送菜单消息项
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenuItem {
+
+        /**
+         * 菜单类型：click、view、miniprogram、text
+         */
+        private String type;
+
+        /**
+         * 回复菜单项
+         */
+        private SendMsgMenuClick click;
+
+        /**
+         * 超链接菜单项
+         */
+        private SendMsgMenuView view;
+
+        /**
+         * 小程序菜单项
+         */
+        private SendMsgMenuMiniprogram miniprogram;
+
+        /**
+         * 文本菜单项
+         */
+        private SendMsgMenuText text;
+    }
+
+    /**
+     * 发送菜单消息的回复菜单项
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenuClick {
+
+        /**
+         * 菜单ID
+         */
+        private String id;
+
+        /**
+         * 菜单显示内容
+         */
+        private String content;
+    }
+
+    /**
+     * 发送菜单消息的超链接菜单项
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenuView {
+
+        /**
+         * 点击后跳转的链接
+         */
+        private String url;
+
+        /**
+         * 菜单显示内容
+         */
+        private String content;
+    }
+
+    /**
+     * 发送菜单消息的小程序菜单项
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenuMiniprogram {
+
+        /**
+         * 小程序appid
+         */
+        private String appid;
+
+        /**
+         * 点击后进入的小程序页面
+         */
+        private String pagepath;
+
+        /**
+         * 菜单显示内容
+         */
+        private String content;
+    }
+
+    /**
+     * 发送菜单消息的文本菜单项
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendMsgMenuText {
+
+        /**
+         * 文本内容
+         */
+        private String content;
+
+        /**
+         * 内容后面是否不换行：0-换行，1-不换行，默认为0
+         */
+        @JSONField(name = "no_newline")
+        private Integer noNewline;
+    }
+
+    /**
+     * 发送地理位置消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendLocation {
+
+        /**
+         * 位置名
+         */
+        private String name;
+
+        /**
+         * 地址详情说明
+         */
+        private String address;
+
+        /**
+         * 纬度，范围为-90到90
+         */
+        private Double latitude;
+
+        /**
+         * 经度，范围为-180到180
+         */
+        private Double longitude;
+    }
+
+    /**
+     * 发送获客链接消息
+     *
+     * @author yaosh
+     * @date 2026-12-31
+     */
+    @Data
+    public static class SendCaLink {
+
+        /**
+         * 通过获客助手创建的获客链接
+         */
+        @JSONField(name = "link_url")
+        private String linkUrl;
     }
 
     /**

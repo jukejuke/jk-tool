@@ -1,6 +1,7 @@
 package io.github.jukejuke.wecom.kf;
 
 import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -418,6 +420,617 @@ class WeComKfMessageApiTest {
                 () -> api.syncMessages("test-token", "wk001"));
 
         assertTrue(exception.getMessage().contains("解析企业微信读取客服消息响应失败"));
+    }
+
+    /**
+     * 验证发送文本消息成功时的请求与响应字段映射
+     */
+    @Test
+    void testSendTextMessageSuccess() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json; charset=utf-8")
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"msg-123\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("text");
+        request.setMsgid("msg_123-abc");
+        WeComKfMessageApi.SendText text = new WeComKfMessageApi.SendText();
+        text.setContent("你好，欢迎咨询");
+        request.setText(text);
+
+        WeComKfMessageApi.SendMsgResponse response = api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        assertEquals("POST", recorded.getMethod());
+        assertEquals("/cgi-bin/kf/send_msg", recorded.getRequestUrl().encodedPath());
+        assertEquals("test-token", recorded.getRequestUrl().queryParameter("access_token"));
+        assertNotNull(recorded.getHeader("Content-Type"));
+        assertTrue(recorded.getHeader("Content-Type").startsWith("application/json"));
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("wm001", body.getString("touser"));
+        assertEquals("wk001", body.getString("open_kfid"));
+        assertEquals("msg_123-abc", body.getString("msgid"));
+        assertEquals("text", body.getString("msgtype"));
+        assertEquals("你好，欢迎咨询", body.getJSONObject("text").getString("content"));
+        assertFalse(body.containsKey("image"));
+        assertEquals(Integer.valueOf(0), response.getErrcode());
+        assertEquals("ok", response.getErrmsg());
+        assertEquals("msg-123", response.getMsgid());
+    }
+
+    /**
+     * 验证未指定 msgid 时请求体不包含 msgid 字段
+     */
+    @Test
+    void testSendTextMessageWithoutMsgid() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"auto-msgid\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("text");
+        WeComKfMessageApi.SendText text = new WeComKfMessageApi.SendText();
+        text.setContent("测试消息");
+        request.setText(text);
+
+        WeComKfMessageApi.SendMsgResponse response = api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertFalse(body.containsKey("msgid"));
+        assertEquals("auto-msgid", response.getMsgid());
+    }
+
+    /**
+     * 验证图片、语音、视频、文件消息的请求序列化
+     */
+    @Test
+    void testSendMediaMessages() throws Exception {
+        String[] types = {"image", "voice", "video", "file"};
+        for (String type : types) {
+            mockWebServer.enqueue(new MockResponse()
+                    .setResponseCode(200)
+                    .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-" + type + "\"}"));
+        }
+        for (String type : types) {
+            WeComKfMessageApi.SendMsgRequest request = newSendRequest(type);
+            String mediaId = type + "-media-id";
+            switch (type) {
+                case "image": {
+                    WeComKfMessageApi.SendImage image = new WeComKfMessageApi.SendImage();
+                    image.setMediaId(mediaId);
+                    request.setImage(image);
+                    break;
+                }
+                case "voice": {
+                    WeComKfMessageApi.SendVoice voice = new WeComKfMessageApi.SendVoice();
+                    voice.setMediaId(mediaId);
+                    request.setVoice(voice);
+                    break;
+                }
+                case "video": {
+                    WeComKfMessageApi.SendVideo video = new WeComKfMessageApi.SendVideo();
+                    video.setMediaId(mediaId);
+                    request.setVideo(video);
+                    break;
+                }
+                case "file": {
+                    WeComKfMessageApi.SendFile file = new WeComKfMessageApi.SendFile();
+                    file.setMediaId(mediaId);
+                    request.setFile(file);
+                    break;
+                }
+                default:
+                    throw new IllegalStateException("未知媒体类型：" + type);
+            }
+
+            WeComKfMessageApi.SendMsgResponse response = api.sendMessage("test-token", request);
+
+            RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+            assertNotNull(recorded);
+            JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+            assertEquals(type, body.getString("msgtype"));
+            assertEquals(mediaId, body.getJSONObject(type).getString("media_id"));
+            assertEquals("m-" + type, response.getMsgid());
+        }
+    }
+
+    /**
+     * 验证图文链接消息的请求序列化
+     */
+    @Test
+    void testSendLinkMessage() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-link\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("link");
+        WeComKfMessageApi.SendLink link = new WeComKfMessageApi.SendLink();
+        link.setTitle("标题");
+        link.setDesc("描述");
+        link.setUrl("https://example.com/path");
+        link.setThumbMediaId("thumb-1");
+        request.setLink(link);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("link", body.getString("msgtype"));
+        JSONObject linkBody = body.getJSONObject("link");
+        assertEquals("标题", linkBody.getString("title"));
+        assertEquals("描述", linkBody.getString("desc"));
+        assertEquals("https://example.com/path", linkBody.getString("url"));
+        assertEquals("thumb-1", linkBody.getString("thumb_media_id"));
+    }
+
+    /**
+     * 验证图文链接未设置描述时请求体不包含 desc 字段
+     */
+    @Test
+    void testSendLinkWithoutDesc() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-link\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("link");
+        WeComKfMessageApi.SendLink link = new WeComKfMessageApi.SendLink();
+        link.setTitle("标题");
+        link.setUrl("https://example.com/path");
+        link.setThumbMediaId("thumb-1");
+        request.setLink(link);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertFalse(body.getJSONObject("link").containsKey("desc"));
+    }
+
+    /**
+     * 验证小程序消息的请求序列化
+     */
+    @Test
+    void testSendMiniprogramMessage() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-miniprogram\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("miniprogram");
+        WeComKfMessageApi.SendMiniprogram miniprogram = new WeComKfMessageApi.SendMiniprogram();
+        miniprogram.setAppid("wx123");
+        miniprogram.setTitle("小程序标题");
+        miniprogram.setThumbMediaId("thumb-1");
+        miniprogram.setPagepath("pages/index.html");
+        request.setMiniprogram(miniprogram);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("miniprogram", body.getString("msgtype"));
+        JSONObject miniprogramBody = body.getJSONObject("miniprogram");
+        assertEquals("wx123", miniprogramBody.getString("appid"));
+        assertEquals("小程序标题", miniprogramBody.getString("title"));
+        assertEquals("thumb-1", miniprogramBody.getString("thumb_media_id"));
+        assertEquals("pages/index.html", miniprogramBody.getString("pagepath"));
+    }
+
+    /**
+     * 验证菜单消息四类菜单项的请求序列化
+     */
+    @Test
+    void testSendMsgMenuMessage() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-msgmenu\"}"));
+
+        List<WeComKfMessageApi.SendMsgMenuItem> items = new ArrayList<>();
+
+        WeComKfMessageApi.SendMsgMenuItem click = newMenuItem("click");
+        WeComKfMessageApi.SendMsgMenuClick clickConfig = new WeComKfMessageApi.SendMsgMenuClick();
+        clickConfig.setId("101");
+        clickConfig.setContent("满意");
+        click.setClick(clickConfig);
+        items.add(click);
+
+        WeComKfMessageApi.SendMsgMenuItem view = newMenuItem("view");
+        WeComKfMessageApi.SendMsgMenuView viewConfig = new WeComKfMessageApi.SendMsgMenuView();
+        viewConfig.setUrl("https://example.com");
+        viewConfig.setContent("查看");
+        view.setView(viewConfig);
+        items.add(view);
+
+        WeComKfMessageApi.SendMsgMenuItem miniprogram = newMenuItem("miniprogram");
+        WeComKfMessageApi.SendMsgMenuMiniprogram miniprogramConfig =
+                new WeComKfMessageApi.SendMsgMenuMiniprogram();
+        miniprogramConfig.setAppid("wx123");
+        miniprogramConfig.setPagepath("pages/index.html");
+        miniprogramConfig.setContent("打开小程序");
+        miniprogram.setMiniprogram(miniprogramConfig);
+        items.add(miniprogram);
+
+        WeComKfMessageApi.SendMsgMenuItem text = newMenuItem("text");
+        WeComKfMessageApi.SendMsgMenuText textConfig = new WeComKfMessageApi.SendMsgMenuText();
+        textConfig.setContent("纯文本");
+        textConfig.setNoNewline(1);
+        text.setText(textConfig);
+        items.add(text);
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("msgmenu");
+        WeComKfMessageApi.SendMsgMenu menu = new WeComKfMessageApi.SendMsgMenu();
+        menu.setHeadContent("请选择");
+        menu.setList(items);
+        menu.setTailContent("欢迎再次光临");
+        request.setMsgmenu(menu);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("msgmenu", body.getString("msgtype"));
+        JSONObject menuBody = body.getJSONObject("msgmenu");
+        assertEquals("请选择", menuBody.getString("head_content"));
+        assertEquals("欢迎再次光临", menuBody.getString("tail_content"));
+        JSONArray list = menuBody.getJSONArray("list");
+        assertEquals(4, list.size());
+
+        JSONObject clickBody = list.getJSONObject(0);
+        assertEquals("click", clickBody.getString("type"));
+        assertEquals("101", clickBody.getJSONObject("click").getString("id"));
+        assertEquals("满意", clickBody.getJSONObject("click").getString("content"));
+
+        JSONObject viewBody = list.getJSONObject(1);
+        assertEquals("view", viewBody.getString("type"));
+        assertEquals("https://example.com", viewBody.getJSONObject("view").getString("url"));
+        assertEquals("查看", viewBody.getJSONObject("view").getString("content"));
+
+        JSONObject miniprogramBody = list.getJSONObject(2);
+        assertEquals("miniprogram", miniprogramBody.getString("type"));
+        assertEquals("wx123", miniprogramBody.getJSONObject("miniprogram").getString("appid"));
+        assertEquals("pages/index.html", miniprogramBody.getJSONObject("miniprogram").getString("pagepath"));
+        assertEquals("打开小程序", miniprogramBody.getJSONObject("miniprogram").getString("content"));
+
+        JSONObject textBody = list.getJSONObject(3);
+        assertEquals("text", textBody.getString("type"));
+        assertEquals("纯文本", textBody.getJSONObject("text").getString("content"));
+        assertEquals(1, textBody.getJSONObject("text").getIntValue("no_newline"));
+    }
+
+    /**
+     * 验证地理位置消息的请求序列化
+     */
+    @Test
+    void testSendLocationMessage() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-location\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("location");
+        WeComKfMessageApi.SendLocation location = new WeComKfMessageApi.SendLocation();
+        location.setName("测试小区");
+        location.setAddress("测试地址");
+        location.setLatitude(23.106021881103501);
+        location.setLongitude(113.320503234863);
+        request.setLocation(location);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("location", body.getString("msgtype"));
+        JSONObject locationBody = body.getJSONObject("location");
+        assertEquals("测试小区", locationBody.getString("name"));
+        assertEquals("测试地址", locationBody.getString("address"));
+        assertEquals(23.106021881103501, locationBody.getDoubleValue("latitude"), 1e-9);
+        assertEquals(113.320503234863, locationBody.getDoubleValue("longitude"), 1e-9);
+    }
+
+    /**
+     * 验证获客链接消息的请求序列化
+     */
+    @Test
+    void testSendCaLinkMessage() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":0,\"errmsg\":\"ok\",\"msgid\":\"m-ca-link\"}"));
+
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("ca_link");
+        WeComKfMessageApi.SendCaLink caLink = new WeComKfMessageApi.SendCaLink();
+        caLink.setLinkUrl("https://work.weixin.qq.com/ca/xxxxxx");
+        request.setCaLink(caLink);
+
+        api.sendMessage("test-token", request);
+
+        RecordedRequest recorded = mockWebServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(recorded);
+        JSONObject body = JSON.parseObject(recorded.getBody().readUtf8());
+        assertEquals("ca_link", body.getString("msgtype"));
+        assertEquals("https://work.weixin.qq.com/ca/xxxxxx",
+                body.getJSONObject("ca_link").getString("link_url"));
+    }
+
+    /**
+     * 验证企业微信业务错误响应按原样返回
+     */
+    @Test
+    void testSendMessageBusinessError() throws Exception {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"errcode\":40014,\"errmsg\":\"invalid access_token\"}"));
+
+        WeComKfMessageApi.SendMsgResponse response = api.sendMessage("bad-token", newTextSendRequest());
+
+        assertEquals(Integer.valueOf(40014), response.getErrcode());
+        assertEquals("invalid access_token", response.getErrmsg());
+        assertNull(response.getMsgid());
+    }
+
+    /**
+     * 验证发送消息非法参数被拒绝且不发出 HTTP 请求
+     */
+    @Test
+    void testSendMessageInvalidParameters() {
+        WeComKfMessageApi.SendMsgRequest textRequest = newTextSendRequest();
+
+        assertSendInvalid(api, "  ", textRequest, "访问令牌不能为空");
+        assertSendInvalid(api, "test-token", null, "发送消息请求不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankTouser = newTextSendRequest();
+        blankTouser.setTouser(" ");
+        assertSendInvalid(api, "test-token", blankTouser, "客户UserID不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankKfid = newTextSendRequest();
+        blankKfid.setOpenKfid(null);
+        assertSendInvalid(api, "test-token", blankKfid, "客服账号ID不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankType = newSendRequest(" ");
+        assertSendInvalid(api, "test-token", blankType, "消息类型不能为空");
+
+        WeComKfMessageApi.SendMsgRequest unsupportedType = newSendRequest("unknown");
+        assertSendInvalid(api, "test-token", unsupportedType, "不支持的消息类型：unknown");
+
+        WeComKfMessageApi.SendMsgRequest missingText = newSendRequest("text");
+        assertSendInvalid(api, "test-token", missingText, "文本消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankContent = newSendRequest("text");
+        WeComKfMessageApi.SendText blankText = new WeComKfMessageApi.SendText();
+        blankText.setContent(" ");
+        blankContent.setText(blankText);
+        assertSendInvalid(api, "test-token", blankContent, "文本消息内容不能为空");
+
+        WeComKfMessageApi.SendMsgRequest longContent = newSendRequest("text");
+        WeComKfMessageApi.SendText longText = new WeComKfMessageApi.SendText();
+        longText.setContent(repeatChar('a', 2049));
+        longContent.setText(longText);
+        assertSendInvalid(api, "test-token", longContent, "文本消息内容不能超过2048字节");
+
+        WeComKfMessageApi.SendMsgRequest longMsgid = newTextSendRequest();
+        longMsgid.setMsgid(repeatChar('a', 33));
+        assertSendInvalid(api, "test-token", longMsgid, "消息ID长度不能超过32字节");
+
+        WeComKfMessageApi.SendMsgRequest invalidMsgid = newTextSendRequest();
+        invalidMsgid.setMsgid("msg id!");
+        assertSendInvalid(api, "test-token", invalidMsgid, "消息ID只能包含字母、数字、下划线和中划线");
+
+        WeComKfMessageApi.SendMsgRequest missingImage = newSendRequest("image");
+        assertSendInvalid(api, "test-token", missingImage, "图片消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankMedia = newSendRequest("image");
+        WeComKfMessageApi.SendImage image = new WeComKfMessageApi.SendImage();
+        image.setMediaId(" ");
+        blankMedia.setImage(image);
+        assertSendInvalid(api, "test-token", blankMedia, "图片文件ID不能为空");
+
+        WeComKfMessageApi.SendMsgRequest missingLink = newSendRequest("link");
+        assertSendInvalid(api, "test-token", missingLink, "图文链接消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest invalidLinkUrl = newSendRequest("link");
+        WeComKfMessageApi.SendLink invalidLink = new WeComKfMessageApi.SendLink();
+        invalidLink.setTitle("标题");
+        invalidLink.setUrl("example.com");
+        invalidLink.setThumbMediaId("thumb-1");
+        invalidLinkUrl.setLink(invalidLink);
+        assertSendInvalid(api, "test-token", invalidLinkUrl, "图文链接地址必须以http://或https://开头");
+
+        WeComKfMessageApi.SendMsgRequest longLinkTitle = newSendRequest("link");
+        WeComKfMessageApi.SendLink longLink = new WeComKfMessageApi.SendLink();
+        longLink.setTitle(repeatChar('a', 129));
+        longLink.setUrl("https://example.com");
+        longLink.setThumbMediaId("thumb-1");
+        longLinkTitle.setLink(longLink);
+        assertSendInvalid(api, "test-token", longLinkTitle, "图文链接标题不能超过128字节");
+
+        WeComKfMessageApi.SendMsgRequest missingMiniprogram = newSendRequest("miniprogram");
+        assertSendInvalid(api, "test-token", missingMiniprogram, "小程序消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest invalidMiniprogram = newSendRequest("miniprogram");
+        WeComKfMessageApi.SendMiniprogram miniprogram = new WeComKfMessageApi.SendMiniprogram();
+        miniprogram.setAppid("wx123");
+        miniprogram.setThumbMediaId("thumb-1");
+        miniprogram.setPagepath("pages/index.html");
+        miniprogram.setTitle(repeatChar('a', 65));
+        invalidMiniprogram.setMiniprogram(miniprogram);
+        assertSendInvalid(api, "test-token", invalidMiniprogram, "小程序消息标题不能超过64字节");
+
+        WeComKfMessageApi.SendMsgRequest missingMenu = newSendRequest("msgmenu");
+        assertSendInvalid(api, "test-token", missingMenu, "菜单消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest tooManyMenuItems = newSendRequest("msgmenu");
+        WeComKfMessageApi.SendMsgMenu tooManyMenu = new WeComKfMessageApi.SendMsgMenu();
+        List<WeComKfMessageApi.SendMsgMenuItem> menuItems = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            menuItems.add(newMenuItem("text"));
+        }
+        tooManyMenu.setList(menuItems);
+        tooManyMenuItems.setMsgmenu(tooManyMenu);
+        assertSendInvalid(api, "test-token", tooManyMenuItems, "菜单消息列表不能超过50项");
+
+        WeComKfMessageApi.SendMsgRequest tooManyActions = newSendRequest("msgmenu");
+        WeComKfMessageApi.SendMsgMenu actionMenu = new WeComKfMessageApi.SendMsgMenu();
+        List<WeComKfMessageApi.SendMsgMenuItem> actionItems = new ArrayList<>();
+        for (int i = 0; i < 11; i++) {
+            actionItems.add(newMenuItem("click"));
+        }
+        actionMenu.setList(actionItems);
+        tooManyActions.setMsgmenu(actionMenu);
+        assertSendInvalid(api, "test-token", tooManyActions,
+                "菜单消息中click、view、miniprogram类型的菜单项合计不能超过10个");
+
+        WeComKfMessageApi.SendMsgRequest invalidMenuItem = newSendRequest("msgmenu");
+        WeComKfMessageApi.SendMsgMenu invalidMenu = new WeComKfMessageApi.SendMsgMenu();
+        List<WeComKfMessageApi.SendMsgMenuItem> invalidItems = new ArrayList<>();
+        invalidItems.add(newMenuItem("click"));
+        invalidMenu.setList(invalidItems);
+        invalidMenuItem.setMsgmenu(invalidMenu);
+        assertSendInvalid(api, "test-token", invalidMenuItem, "菜单消息第1项click配置不能为空");
+
+        WeComKfMessageApi.SendMsgRequest invalidNoNewline = newSendRequest("msgmenu");
+        WeComKfMessageApi.SendMsgMenu noNewlineMenu = new WeComKfMessageApi.SendMsgMenu();
+        List<WeComKfMessageApi.SendMsgMenuItem> noNewlineItems = new ArrayList<>();
+        WeComKfMessageApi.SendMsgMenuItem textItem = newMenuItem("text");
+        WeComKfMessageApi.SendMsgMenuText menuText = new WeComKfMessageApi.SendMsgMenuText();
+        menuText.setContent("文本");
+        menuText.setNoNewline(2);
+        textItem.setText(menuText);
+        noNewlineItems.add(textItem);
+        noNewlineMenu.setList(noNewlineItems);
+        invalidNoNewline.setMsgmenu(noNewlineMenu);
+        assertSendInvalid(api, "test-token", invalidNoNewline, "菜单消息第1项no_newline只能为0或1");
+
+        WeComKfMessageApi.SendMsgRequest missingLocation = newSendRequest("location");
+        assertSendInvalid(api, "test-token", missingLocation, "地理位置消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest invalidLatitude = newSendRequest("location");
+        WeComKfMessageApi.SendLocation latitudeLocation = new WeComKfMessageApi.SendLocation();
+        latitudeLocation.setLatitude(90.1);
+        latitudeLocation.setLongitude(0.0);
+        invalidLatitude.setLocation(latitudeLocation);
+        assertSendInvalid(api, "test-token", invalidLatitude, "地理位置纬度必须在-90到90之间");
+
+        WeComKfMessageApi.SendMsgRequest invalidLongitude = newSendRequest("location");
+        WeComKfMessageApi.SendLocation longitudeLocation = new WeComKfMessageApi.SendLocation();
+        longitudeLocation.setLatitude(0.0);
+        longitudeLocation.setLongitude(-180.1);
+        invalidLongitude.setLocation(longitudeLocation);
+        assertSendInvalid(api, "test-token", invalidLongitude, "地理位置经度必须在-180到180之间");
+
+        WeComKfMessageApi.SendMsgRequest missingCaLink = newSendRequest("ca_link");
+        assertSendInvalid(api, "test-token", missingCaLink, "获客链接消息不能为空");
+
+        WeComKfMessageApi.SendMsgRequest blankCaLink = newSendRequest("ca_link");
+        WeComKfMessageApi.SendCaLink caLink = new WeComKfMessageApi.SendCaLink();
+        caLink.setLinkUrl(" ");
+        blankCaLink.setCaLink(caLink);
+        assertSendInvalid(api, "test-token", blankCaLink, "获客链接地址不能为空");
+
+        assertEquals(0, mockWebServer.getRequestCount());
+    }
+
+    /**
+     * 验证发送消息 HTTP 非 2xx 响应时抛出中文 IOException
+     */
+    @Test
+    void testSendMessageHttpError() {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(500)
+                .setBody("Internal Server Error"));
+
+        IOException exception = assertThrows(IOException.class,
+                () -> api.sendMessage("test-token", newTextSendRequest()));
+
+        assertTrue(exception.getMessage().contains("HTTP状态码：500"));
+    }
+
+    /**
+     * 验证发送消息响应体为空时抛出中文 IOException
+     */
+    @Test
+    void testSendMessageEmptyResponseBody() {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody(""));
+
+        IOException exception = assertThrows(IOException.class,
+                () -> api.sendMessage("test-token", newTextSendRequest()));
+
+        assertTrue(exception.getMessage().contains("响应为空"));
+    }
+
+    /**
+     * 验证发送消息非 JSON 响应体时抛出中文 IOException
+     */
+    @Test
+    void testSendMessageInvalidJsonResponseBody() {
+        mockWebServer.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("not-json"));
+
+        IOException exception = assertThrows(IOException.class,
+                () -> api.sendMessage("test-token", newTextSendRequest()));
+
+        assertTrue(exception.getMessage().contains("解析企业微信发送客服消息响应失败"));
+    }
+
+    /**
+     * 创建基础发送消息请求
+     *
+     * @param msgType 消息类型
+     * @return 发送消息请求
+     */
+    private static WeComKfMessageApi.SendMsgRequest newSendRequest(String msgType) {
+        WeComKfMessageApi.SendMsgRequest request = new WeComKfMessageApi.SendMsgRequest();
+        request.setTouser("wm001");
+        request.setOpenKfid("wk001");
+        request.setMsgType(msgType);
+        return request;
+    }
+
+    /**
+     * 创建有效的文本发送消息请求
+     *
+     * @return 文本发送消息请求
+     */
+    private static WeComKfMessageApi.SendMsgRequest newTextSendRequest() {
+        WeComKfMessageApi.SendMsgRequest request = newSendRequest("text");
+        WeComKfMessageApi.SendText text = new WeComKfMessageApi.SendText();
+        text.setContent("内容");
+        request.setText(text);
+        return request;
+    }
+
+    /**
+     * 创建菜单项
+     *
+     * @param type 菜单类型
+     * @return 菜单项
+     */
+    private static WeComKfMessageApi.SendMsgMenuItem newMenuItem(String type) {
+        WeComKfMessageApi.SendMsgMenuItem item = new WeComKfMessageApi.SendMsgMenuItem();
+        item.setType(type);
+        return item;
+    }
+
+    /**
+     * 断言发送消息参数校验失败
+     *
+     * @param api 接口实例
+     * @param accessToken 访问令牌
+     * @param request 发送消息请求
+     * @param expectedMessage 期望异常信息
+     */
+    private static void assertSendInvalid(WeComKfMessageApi api, String accessToken,
+                                          WeComKfMessageApi.SendMsgRequest request,
+                                          String expectedMessage) {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> api.sendMessage(accessToken, request));
+        assertEquals(expectedMessage, exception.getMessage());
     }
 
     /**

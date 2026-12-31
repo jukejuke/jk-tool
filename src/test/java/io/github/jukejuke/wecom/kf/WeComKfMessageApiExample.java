@@ -26,8 +26,8 @@ public class WeComKfMessageApiExample {
      */
     public static void main(String[] args) {
         // 替换为真实的企业微信接口凭证和客服账号ID
-        String accessToken = "DplTwU_y46jlpIb6FGNxd-s_RwjUBgI41xvayiTbvwNoIzYYBysSSPeTH_notHlJlp_8mbi13gE2vSuZCdwHyTyUo2oGIcerrMkm8-ju1-VMcvSoCg4FuFqBJQhJe4USPzxd4xGH6VFLosQJrUE3Ase03nZ9T7Zvswq9TtVjm3OWq38HdN3ootztJyAG-lrN9ZW54KX0ay826k0MGO1KCg";
-        String openKfid = "wk8C8aEAAABZWN2BIMsi0vHpuuSDVr-g";
+        String accessToken = "M8UYhNpsFVr3844ieYjQRJFyjfiYG-fbSMymwqWbIUFVhMs1AnH4ufh4sVu9ibuzJzCU5LlYXNy23-Vj-RrklpmKhb1S590mNNDl7bG15fPWfqKbyggfje4y9xkZDUdp5DQhYxkMDdi7v3Gxk69hfTylzpJszM0bglUDXEbyewnPqEUKYYz2KEEzgZkWUn5C8VbAzNQ9F-DoSLL2M27v5w";
+        String openKfid = "wk8C8aEAAApLLyFX3u9h38_-cYOup87Q";
 
         // 创建接口实例，可传入自定义 OkHttpClient
         WeComKfMessageApi api = new WeComKfMessageApi(new OkHttpClient());
