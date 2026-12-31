@@ -1,6 +1,6 @@
 # JK Tool
 
-JK Tool 是一个基于 Java 的工具库，提供了丰富的功能模块，包括地理编码服务、坐标转换、通用工具类、七牛云对象存储工具、加密解密工具、系统工具类和API响应封装等。该项目适用于需要集成各种工具功能的 Java 应用程序。
+JK Tool 是一个基于 Java 的工具库，提供地理编码服务、坐标转换、企业微信 API、通用工具类、七牛云对象存储工具、加密解密工具、系统工具类、数据库操作和 API 响应封装等功能。该项目适用于需要集成各种工具功能的 Java 应用程序。
 
 ## 快速开始
 
@@ -19,27 +19,43 @@ JK Tool 是一个基于 Java 的工具库，提供了丰富的功能模块，包
 <dependency>
     <groupId>io.github.jukejuke</groupId>
     <artifactId>jk-tool</artifactId>
-    <version>0.0.7</version>
+    <version>0.0.9</version>
 </dependency>
 ```
 
 #### Gradle
 
 ```gradle
-implementation 'io.github.jukejuke:jk-tool:0.0.5'
+implementation 'io.github.jukejuke:jk-tool:0.0.9'
 ```
 
 #### 直接下载
 
 点击以下链接，下载 `jk-tool-X.X.X.jar` 即可：
 
-- [Maven中央库](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.7/)
+- [Maven中央库](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.9/)
+
+### 可选依赖说明
+
+核心依赖（`okhttp`、`fastjson2`、`nimbus-jose-jwt`、`lombok`）会随本库自动引入。以下功能依赖 `provided` 作用域的三方库，使用对应模块前需由使用方自行引入：
+
+| 功能 | 依赖 |
+| --- | --- |
+| Excel 导入导出 | `org.apache.poi:poi`、`org.apache.poi:poi-ooxml` |
+| Freemarker 模板 | `org.freemarker:freemarker` |
+| 邮件收发 | `javax.mail:javax.mail-api`、`com.sun.mail:javax.mail` |
+| 七牛云对象存储 | `com.qiniu:qiniu-java-sdk` |
+| MySQL / 数据库 | `mysql:mysql-connector-java`、`com.zaxxer:HikariCP` |
+| DNS 解析（dnsjava） | `dnsjava:dnsjava` |
+| 日志输出 | `org.slf4j:slf4j-api` 及具体日志实现 |
 
 ## 核心功能模块
 
 ### 地理编码服务
 
 #### 高德地图服务
+
+> 高德接口响应中的 `status` 为字符串，`"1"` 表示成功。
 
 ##### 反地理编码
 
@@ -50,16 +66,23 @@ implementation 'io.github.jukejuke:jk-tool:0.0.5'
 AmapRegeoCoder amapRegeoCoder = new AmapRegeoCoder.Builder("your_api_key").build();
 
 // 执行反地理编码
-AmapResponse response = amapRegeoCoder.reverseGeocode(116.397428, 39.90923);
+AmapRegeoCoder.AmapResponse response = amapRegeoCoder.reverseGeocode(116.397428, 39.90923);
 
 // 解析响应结果
-if (response.isSuccess()) {
-    System.out.println("地址：" + response.getAddress());
-    System.out.println("省份：" + response.getProvince());
-    System.out.println("城市：" + response.getCity());
-    System.out.println("区县：" + response.getDistrict());
-    System.out.println("街道：" + response.getStreet());
-    System.out.println("门牌号：" + response.getNumber());
+if ("1".equals(response.getStatus())) {
+    AmapRegeoCoder.AmapResponse.Regeocode regeocode = response.getRegeocode();
+    System.out.println("格式化地址：" + regeocode.getFormattedAddress());
+
+    AmapRegeoCoder.AmapResponse.AddressComponent component = regeocode.getAddressComponent();
+    System.out.println("省份：" + component.getProvince());
+    System.out.println("城市：" + component.getCity());
+    System.out.println("区县：" + component.getDistrict());
+    System.out.println("乡镇街道：" + component.getTownship());
+
+    if (component.getStreetNumber() != null) {
+        System.out.println("门牌号：" + component.getStreetNumber().getNumber());
+        System.out.println("街道：" + component.getStreetNumber().getStreet());
+    }
 }
 ```
 
@@ -71,15 +94,16 @@ if (response.isSuccess()) {
 // 初始化地理编码器
 AmapGeoCoder amapGeoCoder = new AmapGeoCoder.Builder("your_api_key").build();
 
-// 执行地理编码
-AmapGeoResponse response = amapGeoCoder.geoCode("北京市");
+// 执行地理编码（可指定城市）
+AmapGeoCoder.AmapGeoResponse response = amapGeoCoder.geoCode("北京市", "北京");
 
 // 解析响应结果
-if (response.isSuccess() && response.getGeocodes() != null && !response.getGeocodes().isEmpty()) {
-    AmapGeoResponse.Geocode geocode = response.getGeocodes().get(0);
-    System.out.println("经度：" + geocode.getLocation().split(",")[0]);
-    System.out.println("纬度：" + geocode.getLocation().split(",")[1]);
-    System.out.println("格式化地址：" + geocode.getFormattedAddress());
+if ("1".equals(response.getStatus()) && response.getGeocodes() != null && !response.getGeocodes().isEmpty()) {
+    AmapGeoCoder.AmapGeoResponse.Geocode geocode = response.getGeocodes().get(0);
+    String[] location = geocode.getLocation().split(",");
+    System.out.println("经度：" + location[0]);
+    System.out.println("纬度：" + location[1]);
+    System.out.println("格式化地址：" + geocode.getFormatted_address());
 }
 ```
 
@@ -92,13 +116,13 @@ if (response.isSuccess() && response.getGeocodes() != null && !response.getGeoco
 AmapDistrictQuery districtQuery = new AmapDistrictQuery.Builder("your_api_key").build();
 
 // 执行区域查询
-DistrictResponse response = districtQuery.query("北京市");
+AmapDistrictQuery.DistrictResponse response = districtQuery.query("北京市");
 
 // 解析响应结果
-if (response.isSuccess() && response.getDistricts() != null && !response.getDistricts().isEmpty()) {
-    for (DistrictResponse.District district : response.getDistricts()) {
+if ("1".equals(response.getStatus()) && response.getDistricts() != null) {
+    for (AmapDistrictQuery.DistrictResponse.District district : response.getDistricts()) {
         System.out.println("区域名称：" + district.getName());
-        System.out.println("区域编码：" + district.getAdcode());
+        System.out.println("区域编码：" + district.getAdCode());
         System.out.println("中心点：" + district.getCenter());
     }
 }
@@ -106,43 +130,39 @@ if (response.isSuccess() && response.getDistricts() != null && !response.getDist
 
 ##### 坐标转换
 
-通过API进行坐标转换：
+通过高德 API 进行坐标转换：
 
 ```java
 // 初始化坐标转换器
 AmapCoordinateConverter converter = new AmapCoordinateConverter.Builder("your_api_key").build();
 
-// 执行坐标转换 (WGS84转GCJ02)
-CoordinateConverterResponse response = converter.convert(116.397428, 39.90923, "wgs84", "gcj02");
+// 执行坐标转换（源坐标系可选 GPS、MAPBAR、BAIDU、AUTONAVI）
+AmapCoordinateConverter.AmapCoordinateResponse response =
+        converter.convert("116.397428,39.90923", AmapCoordinateConverter.CoordinateSystem.GPS);
 
 // 解析响应结果
-if (response.isSuccess()) {
-    System.out.println("转换后经度：" + response.getLocations().get(0).getLongitude());
-    System.out.println("转换后纬度：" + response.getLocations().get(0).getLatitude());
+if ("1".equals(response.getStatus())) {
+    System.out.println("转换后坐标：" + response.getLocations());
 }
 ```
 
-##### POI搜索
+##### POI 搜索
 
-根据关键字、分类、区域等条件搜索兴趣点信息：
+支持关键字搜索、周边搜索、多边形搜索和 ID 查询：
 
 ```java
-// 初始化POI搜索器
+// 初始化 POI 搜索器
 AmapPoiSearcher poiSearcher = new AmapPoiSearcher.Builder("your_api_key").build();
 
-// 构建搜索参数
-AmapPoiSearcher.SearchParams params = new AmapPoiSearcher.SearchParams();
-params.setKeywords("餐饮");
-params.setCity("北京");
-params.setPageSize(20);
-params.setPageNum(1);
+// 关键字搜索：keywords、types（可为 null）、region
+AmapPoiSearcher.AmapPoiResponse response = poiSearcher.searchPoi("餐饮", null, "北京");
 
-// 执行POI搜索
-AmapPoiResponse response = poiSearcher.search(params);
+// 周边搜索：location 格式为 "经度,纬度"，radius 单位为米
+// AmapPoiSearcher.AmapPoiResponse around = poiSearcher.searchAround("116.397428,39.90923", 1000, "餐饮");
 
 // 解析响应结果
-if (response.isSuccess() && response.getPois() != null && !response.getPois().isEmpty()) {
-    for (AmapPoiResponse.Poi poi : response.getPois()) {
+if ("1".equals(response.getStatus()) && response.getPois() != null) {
+    for (AmapPoiSearcher.AmapPoiResponse.Poi poi : response.getPois()) {
         System.out.println("名称：" + poi.getName());
         System.out.println("地址：" + poi.getAddress());
         System.out.println("经纬度：" + poi.getLocation());
@@ -153,31 +173,30 @@ if (response.isSuccess() && response.getPois() != null && !response.getPois().is
 
 #### 天地图服务
 
+> 天地图接口响应中的 `status` 为字符串，`"0"` 表示成功。
+
 ##### 地理编码与反地理编码
 
 ```java
 // 初始化天地图地理编码器
 TiandituGeocoder tiandituGeocoder = new TiandituGeocoder.Builder("your_api_key").build();
 
-// 执行反地理编码
-TiandituResponse response = tiandituGeocoder.reverseGeocode(116.397428, 39.90923);
-
-// 解析响应结果
-if (response.isSuccess()) {
-    System.out.println("地址：" + response.getFormattedAddress());
-    System.out.println("省份：" + response.getProvince());
-    System.out.println("城市：" + response.getCity());
-    System.out.println("区县：" + response.getDistrict());
+// 执行正向地理编码
+TiandituGeocoder.GeocodeResponse geoResponse = tiandituGeocoder.geocode("北京市");
+if ("0".equals(geoResponse.getStatus()) && geoResponse.getLocation() != null) {
+    System.out.println("经度：" + geoResponse.getLocation().getLon());
+    System.out.println("纬度：" + geoResponse.getLocation().getLat());
 }
 
-// 执行地理编码
-TiandituGeoResponse geoResponse = tiandituGeocoder.geoCode("北京市");
-
-// 解析响应结果
-if (geoResponse.isSuccess() && geoResponse.getLocations() != null && !geoResponse.getLocations().isEmpty()) {
-    TiandituGeoResponse.Location location = geoResponse.getLocations().get(0);
-    System.out.println("经度：" + location.getLongitude());
-    System.out.println("纬度：" + location.getLatitude());
+// 执行反地理编码
+TiandituGeocoder.TiandituResponse response = tiandituGeocoder.reverseGeocode(116.397428, 39.90923);
+if ("0".equals(response.getStatus()) && response.getResult() != null) {
+    System.out.println("格式化地址：" + response.getResult().getFormatted_address());
+    TiandituGeocoder.TiandituResponse.AddressComponent component =
+            response.getResult().getAddressComponent();
+    System.out.println("省份：" + component.getProvince());
+    System.out.println("城市：" + component.getCity());
+    System.out.println("区县：" + component.getCounty());
 }
 ```
 
@@ -187,47 +206,134 @@ if (geoResponse.isSuccess() && geoResponse.getLocations() != null && !geoRespons
 // 初始化行政区域查询器
 TiandituAdministrative administrative = new TiandituAdministrative.Builder("your_api_key").build();
 
-// 执行行政区域查询
-TiandituAdministrativeResponse response = administrative.queryAdministrative("北京市");
+// 执行行政区域查询（默认 childLevel=0，extensions=true）
+TiandituAdministrative.TiandituAdministrativeResponse response = administrative.queryAdministrative("北京市");
 
 // 解析响应结果
-if (response.isSuccess() && response.getAdministratives() != null && !response.getAdministratives().isEmpty()) {
-    for (TiandituAdministrativeResponse.Administrative admin : response.getAdministratives()) {
-        System.out.println("名称：" + admin.getName());
-        System.out.println("级别：" + admin.getLevel());
-        System.out.println("编码：" + admin.getCode());
+if (response.getStatus() == 0 && response.getData() != null && response.getData().getDistrict() != null) {
+    for (TiandituAdministrative.TiandituAdministrativeResponse.District district
+            : response.getData().getDistrict()) {
+        System.out.println("名称：" + district.getName());
+        System.out.println("级别：" + district.getLevel());
+        System.out.println("编码：" + district.getGb());
     }
 }
 ```
 
-### 坐标转换工具
+### 本地坐标转换
 
-本地坐标转换，支持WGS-84、GCJ-02、BD-09坐标系之间的转换：
+本地坐标转换，支持 WGS-84、GCJ-02、BD-09 坐标系之间的转换：
 
 ```java
 // 创建坐标点
 CoordinateConverter.Point wgs84Point = new CoordinateConverter.Point(116.397428, 39.90923); // 北京天安门
 
-// WGS-84转GCJ-02
+// WGS-84 转 GCJ-02
 CoordinateConverter.Point gcj02Point = CoordinateConverter.wgs84ToGcj02(wgs84Point);
-System.out.println("GCJ-02坐标: " + gcj02Point);
 
-// GCJ-02转BD-09
+// GCJ-02 转 BD-09
 CoordinateConverter.Point bd09Point = CoordinateConverter.gcj02ToBd09(gcj02Point);
-System.out.println("BD-09坐标: " + bd09Point);
 
-// BD-09转GCJ-02
+// BD-09 转 GCJ-02
 CoordinateConverter.Point backToGcj02 = CoordinateConverter.bd09ToGcj02(bd09Point);
-System.out.println("转回GCJ-02: " + backToGcj02);
 
-// GCJ-02转WGS-84
+// GCJ-02 转 WGS-84
 CoordinateConverter.Point backToWgs84 = CoordinateConverter.gcj02ToWgs84(backToGcj02);
-System.out.println("转回WGS-84: " + backToWgs84);
+
+// 也支持直接互转
+CoordinateConverter.Point bd09 = CoordinateConverter.wgs84ToBd09(wgs84Point);
+CoordinateConverter.Point wgs84 = CoordinateConverter.bd09ToWgs84(bd09);
+```
+
+### 企业微信 API
+
+企业微信接口封装位于 `io.github.jukejuke.wecom` 包，基于 OkHttp 实现，默认访问企业微信官方地址 `https://qyapi.weixin.qq.com`。所有接口出错时抛出中文信息的 `IOException`。
+
+#### 获取 access_token
+
+```java
+WeComAccessTokenApi accessTokenApi = new WeComAccessTokenApi();
+WeComAccessTokenApi.AccessTokenResponse tokenResponse =
+        accessTokenApi.getAccessToken("your_corp_id", "your_corp_secret");
+
+if (tokenResponse.getErrcode() == null || tokenResponse.getErrcode() == 0) {
+    String accessToken = tokenResponse.getAccessToken();
+    System.out.println("access_token：" + accessToken + "，有效期：" + tokenResponse.getExpiresIn() + "秒");
+}
+```
+
+#### 获取客服账号列表
+
+```java
+WeComKfAccountApi accountApi = new WeComKfAccountApi();
+WeComKfAccountApi.AccountListResponse accountResponse = accountApi.listAccounts(accessToken, 0, 100);
+
+if (accountResponse.getAccountList() != null) {
+    for (WeComKfAccountApi.Account account : accountResponse.getAccountList()) {
+        System.out.println("客服账号：" + account.getOpenKfid() + "，名称：" + account.getName());
+    }
+}
+```
+
+#### 读取客服消息
+
+```java
+WeComKfMessageApi messageApi = new WeComKfMessageApi();
+
+// 默认拉取 1000 条，语音格式为 Amr
+WeComKfMessageApi.SyncMsgResponse syncResponse = messageApi.syncMessages(accessToken, openKfid);
+
+if (syncResponse.getMsgList() != null) {
+    for (WeComKfMessageApi.Message message : syncResponse.getMsgList()) {
+        System.out.println("消息ID：" + message.getMsgid()
+                + "，类型：" + message.getMsgType()
+                + "，客户：" + message.getExternalUserid());
+        if ("text".equals(message.getMsgType()) && message.getText() != null) {
+            System.out.println("内容：" + message.getText().getContent());
+        }
+    }
+}
+
+// 带游标继续拉取：cursor、token、limit（1~1000）、voiceFormat（0-Amr，1-Silk）
+// messageApi.syncMessages(accessToken, openKfid, syncResponse.getNextCursor(), null, 1000, 0);
+```
+
+#### 发送客服消息
+
+```java
+WeComKfMessageApi messageApi = new WeComKfMessageApi();
+
+WeComKfMessageApi.SendMsgRequest request = new WeComKfMessageApi.SendMsgRequest();
+request.setTouser(externalUserid);
+request.setOpenKfid(openKfid);
+request.setMsgType("text");
+
+WeComKfMessageApi.SendText text = new WeComKfMessageApi.SendText();
+text.setContent("您好，请问有什么可以帮您？");
+request.setText(text);
+
+WeComKfMessageApi.SendMsgResponse sendResponse = messageApi.sendMessage(accessToken, request);
+System.out.println("发送结果：" + sendResponse.getErrcode() + "，消息ID：" + sendResponse.getMsgid());
+```
+
+支持的消息类型包括 `text`、`image`、`voice`、`video`、`file`、`link`、`miniprogram`、`msgmenu`、`location`、`ca_link`，分别对应 `SendText`、`SendImage`、`SendVoice`、`SendVideo`、`SendFile`、`SendLink`、`SendMiniprogram`、`SendMsgMenu`、`SendLocation`、`SendCaLink`。
+
+#### 获取会话状态
+
+```java
+WeComKfServiceStateApi stateApi = new WeComKfServiceStateApi();
+WeComKfServiceStateApi.ServiceStateResponse stateResponse =
+        stateApi.getServiceState(accessToken, openKfid, externalUserid);
+
+System.out.println("会话状态：" + stateResponse.getServiceState()
+        + "，接待人员：" + stateResponse.getServicerUserid());
 ```
 
 ### 通用工具类
 
-#### Excel工具
+#### Excel 工具
+
+> 需要自行引入 POI 依赖（`poi`、`poi-ooxml`）。
 
 ##### 基本导出
 
@@ -237,17 +343,16 @@ List<User> userList = new ArrayList<>();
 userList.add(new User(1, "张三", 25, "zhangsan@example.com"));
 userList.add(new User(2, "李四", 30, "lisi@example.com"));
 
-// 定义表头
+// 定义表头：字段名 -> 列名
 Map<String, String> headers = new HashMap<>();
 headers.put("id", "ID");
 headers.put("name", "姓名");
 headers.put("age", "年龄");
 headers.put("email", "邮箱");
 
-// 导出Excel
+// 导出 Excel
 try (FileOutputStream fos = new FileOutputStream("users.xlsx")) {
     ExcelUtils.export(userList, headers, "用户列表", fos);
-    System.out.println("Excel导出成功");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -261,32 +366,25 @@ try (FileOutputStream fos = new FileOutputStream("users.xlsx")) {
 public class User {
     @ExcelColumn(name = "ID", order = 1, width = 10)
     private Integer id;
-    
+
     @ExcelColumn(name = "姓名", order = 2, width = 20)
     private String name;
-    
+
     @ExcelColumn(name = "年龄", order = 3, width = 10, alignment = ExcelAlignment.CENTER)
     private Integer age;
-    
+
     @ExcelColumn(name = "邮箱", order = 4, width = 30)
     private String email;
-    
-    // 构造方法、getter和setter
+
+    // 构造方法、getter 和 setter
 }
 ```
 
 然后，使用注解导出：
 
 ```java
-// 准备数据
-List<User> userList = new ArrayList<>();
-userList.add(new User(1, "张三", 25, "zhangsan@example.com"));
-userList.add(new User(2, "李四", 30, "lisi@example.com"));
-
-// 导出Excel
 try (FileOutputStream fos = new FileOutputStream("users_annotation.xlsx")) {
     ExcelUtils.exportWithAnnotation(userList, "用户列表", fos);
-    System.out.println("Excel导出成功");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -297,16 +395,8 @@ try (FileOutputStream fos = new FileOutputStream("users_annotation.xlsx")) {
 适用于处理大型数据集，避免内存溢出：
 
 ```java
-// 准备大数据集
-List<User> userList = new ArrayList<>();
-for (int i = 1; i <= 10000; i++) {
-    userList.add(new User(i, "用户" + i, 20 + i % 30, "user" + i + "@example.com"));
-}
-
-// 流式导出Excel
 try (FileOutputStream fos = new FileOutputStream("users_streaming.xlsx")) {
     ExcelUtils.exportWithAnnotationStreaming(userList, "用户列表", fos);
-    System.out.println("Excel流式导出成功");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -314,10 +404,9 @@ try (FileOutputStream fos = new FileOutputStream("users_streaming.xlsx")) {
 
 ##### 流式数据获取导出
 
-通过Supplier接口流式获取数据并导出：
+通过 `Supplier` 接口逐条获取数据并导出，`Supplier` 返回 `null` 表示数据结束：
 
 ```java
-// 模拟数据供应者
 AtomicInteger counter = new AtomicInteger(0);
 Supplier<User> dataSupplier = () -> {
     int id = counter.incrementAndGet();
@@ -327,10 +416,8 @@ Supplier<User> dataSupplier = () -> {
     return new User(id, "用户" + id, 20 + id % 30, "user" + id + "@example.com");
 };
 
-// 流式数据获取导出
 try (FileOutputStream fos = new FileOutputStream("users_supplier.xlsx")) {
     ExcelUtils.exportWithStream(fos, dataSupplier);
-    System.out.println("Excel流式数据获取导出成功");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -339,13 +426,9 @@ try (FileOutputStream fos = new FileOutputStream("users_supplier.xlsx")) {
 ##### 导入功能
 
 ```java
-// 导入Excel
 try (FileInputStream fis = new FileInputStream("users.xlsx")) {
     List<User> userList = ExcelUtils.importFromExcel(fis, User.class);
-    System.out.println("Excel导入成功，共导入" + userList.size() + "条数据");
-    for (User user : userList) {
-        System.out.println(user);
-    }
+    System.out.println("共导入 " + userList.size() + " 条数据");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -353,221 +436,193 @@ try (FileInputStream fis = new FileInputStream("users.xlsx")) {
 
 ##### 流式导入
 
-通过Consumer接口流式处理Excel数据：
+通过 `Consumer` 接口逐条处理 Excel 数据：
 
 ```java
-// 定义数据消费者
 List<User> importedUsers = new ArrayList<>();
-Consumer<User> consumer = user -> {
-    importedUsers.add(user);
-    System.out.println("处理用户：" + user);
-};
+Consumer<User> consumer = user -> importedUsers.add(user);
 
-// 流式导入Excel
 try (FileInputStream fis = new FileInputStream("users.xlsx")) {
     ExcelUtils.importWithStream(fis, User.class, consumer);
-    System.out.println("Excel流式导入成功，共处理" + importedUsers.size() + "条数据");
+    System.out.println("共处理 " + importedUsers.size() + " 条数据");
 } catch (Exception e) {
     e.printStackTrace();
 }
 ```
 
-#### HTTP工具
-
-##### GET请求
+#### HTTP 工具
 
 ```java
-// 发送GET请求（无参数）
+// 发送 GET 请求（无参数）
 String response = HttpUtil.get("https://api.example.com/users");
-System.out.println("响应内容：" + response);
 
-// 发送GET请求（带参数）
+// 发送 GET 请求（带参数）
 Map<String, Object> params = new HashMap<>();
 params.put("page", 1);
 params.put("size", 10);
 String responseWithParams = HttpUtil.get("https://api.example.com/users", params);
-System.out.println("带参数响应内容：" + responseWithParams);
 
-// 发送GET请求（带参数，自定义字符集）
+// 发送 GET 请求（带参数，自定义响应字符集）
 String responseWithCharset = HttpUtil.get("https://api.example.com/users", params, "GBK");
-System.out.println("自定义字符集响应内容：" + responseWithCharset);
-```
 
-##### POST请求
-
-```java
-// 发送POST请求（带参数）
+// 发送 POST 表单请求
 Map<String, Object> postParams = new HashMap<>();
 postParams.put("name", "张三");
 postParams.put("age", 25);
 String postResponse = HttpUtil.post("https://api.example.com/users", postParams);
-System.out.println("POST响应内容：" + postResponse);
-```
 
-##### POST JSON请求
-
-```java
-// 发送POST JSON请求
+// 发送 POST JSON 请求
 String json = "{\"name\": \"张三\", \"age\": 25}";
 String jsonResponse = HttpUtil.postJson("https://api.example.com/users", json);
-System.out.println("POST JSON响应内容：" + jsonResponse);
 ```
 
 #### 字符串工具
 
 ```java
-// 字符串判空
-String str = "test";
-boolean isEmpty = StringUtils.isEmpty(str);
-boolean isBlank = StringUtils.isBlank(str);
+// 判空
+boolean empty = StringUtils.isEmpty("test");
+boolean blank = StringUtils.isBlank("test");
 
-// 字符串分割
+// 分割与连接
 String[] parts = StringUtils.split("a,b,c", ",");
-
-// 字符串连接
 String joined = StringUtils.join(Arrays.asList("a", "b", "c"), ",");
 
-// 字符串替换
+// 替换、去空白
 String replaced = StringUtils.replace("Hello World", "World", "Java");
+String noSpace = StringUtils.removeWhitespace("a b c");
 
-// 字符串格式化
-String formatted = StringUtils.format("Hello, {}!", "World");
+// 类型判断与转换
+boolean numeric = StringUtils.isNumeric("12345");
+boolean number = StringUtils.isNumber("12.34");
+String capitalized = StringUtils.capitalize("hello");
+
+// 列表与字符串互转
+List<String> list = StringUtils.splitToList("a,b,c", ",");
+List<Integer> intList = StringUtils.stringToIntegerList("1,2,3", ",");
+String text = StringUtils.listToString(list, ",");
 ```
 
 #### 日期时间工具
 
+`DateUtils` 面向 `LocalDate` / `LocalDateTime`，`DateUtil` 面向 `java.util.Date`：
+
 ```java
-// 获取当前时间
-Date now = DateUtils.now();
+// LocalDateTime / LocalDate
+LocalDateTime now = DateUtils.now();
+String formatted = DateUtils.format(now, DateUtils.FORMAT_DATETIME);
+LocalDate today = DateUtils.today();
+LocalDate nextDay = DateUtils.addDays(today, 1);
+long days = DateUtils.daysBetween(today, nextDay);
+LocalDateTime endOfDay = DateUtils.endOfDay(today);
 
-// 日期格式化
-String formattedDate = DateUtils.format(now, "yyyy-MM-dd HH:mm:ss");
-
-// 字符串转日期
-Date date = DateUtils.parse("2023-01-01 12:00:00", "yyyy-MM-dd HH:mm:ss");
-
-// 日期计算
-Date nextDay = DateUtils.addDays(now, 1);
-Date lastMonth = DateUtils.addMonths(now, -1);
-
-// 计算时间差
-long days = DateUtils.diffDays(now, nextDay);
+// java.util.Date
+Date nowDate = new Date();
+String dateText = DateUtil.format(nowDate, DateUtil.FORMAT_DATETIME);
+Date parsed = DateUtil.parse("2023-01-01 12:00:00", DateUtil.FORMAT_DATETIME);
+Date nextDayDate = DateUtil.addDays(nowDate, 1);
+Date lastMonthDate = DateUtil.addMonths(nowDate, -1);
+long diffDays = DateUtil.daysBetween(nowDate, nextDayDate);
 
 // 获取互联网标准时间
 Date internetTime = InternetTimeUtils.getInternetTime();
+String internetText = InternetTimeUtils.getFormattedInternetTime("yyyy-MM-dd HH:mm:ss");
 ```
 
 #### 文件工具
 
 ```java
-// 文件操作
-File file = new File("test.txt");
-FileUtils.write(file, "Hello World");
-String content = FileUtils.read(file);
+// 目录与文件读写
+FileUtils.mkdirs("D:/test");
+FileUtils.writeFile("D:/test/test.txt", "Hello World");
+String content = FileUtils.readFile("D:/test/test.txt");
+boolean exists = FileUtils.exists("D:/test/test.txt");
 
-// 目录操作
-File dir = new File("test");
-FileUtils.mkdirs(dir);
-List<File> files = FileUtils.listFiles(dir);
+// 列出目录下的文件（第二个参数为是否递归）
+List<String> files = FileUtils.listFiles("D:/test", true);
 
-// 下载文件
-String url = "https://example.com/file.zip";
-String savePath = "D:/downloads/file.zip";
-DownloadUtil.download(url, savePath);
+// 下载文件到指定目录，返回保存后的文件路径（失败返回 null）
+String savePath = DownloadUtil.download("https://example.com/file.zip", "D:/downloads");
+
+// 直接下载为字节数组
+byte[] data = SimpleDownloadUtil.downloadAsByteArray("https://example.com/file.zip");
 ```
 
 #### 注解工具
 
-提供注解相关的工具类，用于处理注解的解析和应用：
-
 ```java
-// 扫描指定包下的所有类
-Set<Class<?>> classes = AnnotationUtils.scanPackages("com.example");
-System.out.println("扫描到的类数量：" + classes.size());
-
 // 获取类上的指定注解
-MyAnnotation annotation = AnnotationUtils.getAnnotation(MyClass.class, MyAnnotation.class);
-if (annotation != null) {
-    System.out.println("注解值：" + annotation.value());
-}
+MyAnnotation annotation = AnnotationUtils.getClassAnnotation(MyClass.class, MyAnnotation.class);
 
 // 获取方法上的指定注解
 Method method = MyClass.class.getMethod("method");
-MyAnnotation methodAnnotation = AnnotationUtils.getAnnotation(method, MyAnnotation.class);
-if (methodAnnotation != null) {
-    System.out.println("方法注解值：" + methodAnnotation.value());
-}
+MyAnnotation methodAnnotation = AnnotationUtils.getMethodAnnotation(method, MyAnnotation.class);
+
+// 获取字段上的指定注解
+Field field = MyClass.class.getDeclaredField("name");
+MyAnnotation fieldAnnotation = AnnotationUtils.getFieldAnnotation(field, MyAnnotation.class);
+
+// 批量获取标注了指定注解的方法 / 字段
+List<Method> methods = AnnotationUtils.getMethodsWithAnnotation(MyClass.class, MyAnnotation.class);
+List<Field> fields = AnnotationUtils.getFieldsWithAnnotation(MyClass.class, MyAnnotation.class);
 ```
 
-#### Bean转换工具
+#### Bean 转换工具
 
-提供对象之间的转换功能，支持不同类型对象之间的属性映射：
+`BeanConvertUtils` 提供 Entity / DTO / VO 之间的转换，`BeanUtils` 提供 Bean 与 Map 的互转：
 
 ```java
-// 创建源对象
-SourceBean source = new SourceBean();
-source.setId(1);
-source.setName("张三");
-source.setAge(25);
-
-// 转换为目标对象
-TargetBean target = BeanConverter.convert(source, TargetBean.class);
-System.out.println("转换后的对象：" + target);
-
-// 带映射规则的转换
-Map<String, String> mapping = new HashMap<>();
-mapping.put("name", "userName"); // 源属性名 -> 目标属性名
-TargetBean mappedTarget = BeanConverter.convert(source, TargetBean.class, mapping);
-System.out.println("带映射规则的转换结果：" + mappedTarget);
+// Entity -> VO
+TargetBean target = BeanConvertUtils.entityToVO(source, TargetBean.class);
 
 // 批量转换
-List<SourceBean> sourceList = new ArrayList<>();
-sourceList.add(source);
-List<TargetBean> targetList = BeanConverter.convertList(sourceList, TargetBean.class);
-System.out.println("批量转换结果数量：" + targetList.size());
+List<TargetBean> targetList = BeanConvertUtils.entityListToVOList(sourceList, TargetBean.class);
+
+// 其他方向：voToEntity、dtoToEntity、entityToDTO、dtoToVO、voToDTO 及其 List 版本
+
+// Bean 与 Map 互转
+Map<String, Object> map = BeanUtils.beanToMap(source);
+TargetBean bean = BeanUtils.mapToBean(map, TargetBean.class);
+
+// 按属性名复制
+TargetBean copied = BeanUtils.copyBean(source, TargetBean.class);
 ```
 
 #### 配置文件处理
 
-提供配置文件的读取和解析功能，支持Properties、YAML和JSON等格式：
+`PropertiesUtils` 提供 Properties 的加载、保存和类型读取：
 
 ```java
-// 读取Properties配置文件
-Properties props = ConfigUtils.readProperties("config.properties");
-String value = props.getProperty("key");
-System.out.println("Properties配置值：" + value);
+// 从 classpath 读取
+Properties props = PropertiesUtils.loadFromClassPath("config.properties");
 
-// 读取YAML配置文件
-Map<String, Object> yamlConfig = ConfigUtils.readYaml("config.yaml");
-String yamlValue = (String) yamlConfig.get("key");
-System.out.println("YAML配置值：" + yamlValue);
+// 从文件系统读取
+Properties fileProps = PropertiesUtils.loadFromFileSystem("D:/config.properties");
 
-// 读取JSON配置文件
-Map<String, Object> jsonConfig = ConfigUtils.readJson("config.json");
-String jsonValue = (String) jsonConfig.get("key");
-System.out.println("JSON配置值：" + jsonValue);
+// 读取不同类型配置
+String value = PropertiesUtils.getString(props, "key");
+Integer port = PropertiesUtils.getInteger(props, "port", 8080);
+Long timeout = PropertiesUtils.getLong(props, "timeout", 30000L);
+Boolean enabled = PropertiesUtils.getBoolean(props, "enabled", false);
+Double rate = PropertiesUtils.getDouble(props, "rate", 0.5);
 
-// 将配置映射到对象
-AppConfig appConfig = ConfigUtils.mapToObject(yamlConfig, AppConfig.class);
-System.out.println("配置对象：" + appConfig);
+// 保存配置
+PropertiesUtils.saveToFileSystem(props, "D:/config.properties");
 ```
 
-#### Freemarker模板
+#### Freemarker 模板
 
-提供Freemarker模板的渲染功能，用于生成动态内容：
+> 需要自行引入 `org.freemarker:freemarker`。
 
 ```java
 // 获取默认配置
 Configuration defaultConfig = FreemarkerUtils.getDefaultConfiguration();
-System.out.println("默认编码：" + defaultConfig.getDefaultEncoding());
 
 // 创建自定义配置
 Properties properties = new Properties();
 properties.setProperty("template_update_delay", "1000");
-properties.setProperty("default_encoding", "UTF-8");
 Configuration customConfig = FreemarkerUtils.createConfiguration(properties);
 
-// 创建模板数据
+// 模板数据
 Map<String, Object> data = new HashMap<>();
 data.put("name", "张三");
 data.put("age", 30);
@@ -576,507 +631,549 @@ data.put("city", "北京");
 // 渲染字符串模板
 String templateContent = "您好，${name}！您今年${age}岁，来自${city}。";
 String result = FreemarkerUtils.renderTemplate(templateContent, data);
-System.out.println("字符串模板渲染结果：" + result);
 
 // 使用自定义配置渲染字符串模板
 String customResult = FreemarkerUtils.renderTemplate(templateContent, data, customConfig);
-System.out.println("使用自定义配置渲染结果：" + customResult);
 
 // 渲染文件模板
-String templatePath = "path/to/template.ftl";
+String templatePath = "D:/templates/welcome.ftl";
 String fileResult = FreemarkerUtils.renderFileTemplate(templatePath, data);
-System.out.println("文件模板渲染结果：" + fileResult);
-
-// 使用自定义配置渲染文件模板
 String customFileResult = FreemarkerUtils.renderFileTemplate(templatePath, data, customConfig);
-System.out.println("使用自定义配置渲染文件模板结果：" + customFileResult);
 
 // 渲染字符串模板到文件
-String outputPath = "path/to/output.txt";
-FreemarkerUtils.renderTemplateToFile(templateContent, data, outputPath);
-System.out.println("字符串模板渲染到文件成功");
+FreemarkerUtils.renderTemplateToFile(templateContent, data, "D:/output.txt");
 
 // 渲染文件模板到文件
-FreemarkerUtils.renderFileTemplateToFile(templatePath, data, outputPath);
-System.out.println("文件模板渲染到文件成功");
+FreemarkerUtils.renderFileTemplateToFile(templatePath, data, "D:/output.txt");
 
 // 渲染文件模板到输出流
 ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 FreemarkerUtils.renderFileTemplateToStream(templatePath, data, outputStream);
 String streamResult = outputStream.toString(FreemarkerUtils.DEFAULT_ENCODING);
-System.out.println("文件模板渲染到输出流结果：" + streamResult);
 ```
 
-#### ID生成
+#### ID 生成
 
-提供多种ID生成策略，包括UUID、雪花算法、时间戳等：
+`IdGenerator` 提供 UUID、雪花算法、时间戳、自增、随机 ID；`DateIdTool` 提供按日期趋势递增的 ID：
 
 ```java
-// 生成UUID
-String uuid = IdGenerator.uuid();
-System.out.println("UUID：" + uuid);
+// UUID（带连字符）
+String uuid = IdGenerator.generateUUID();
 
-// 生成简化版UUID（无连字符）
-String simpleUuid = IdGenerator.simpleUuid();
-System.out.println("简化版UUID：" + simpleUuid);
+// UUID（无连字符）
+String simpleUuid = IdGenerator.generateUUIDWithoutDash();
 
-// 使用雪花算法生成ID
-long snowflakeId = IdGenerator.snowflake();
-System.out.println("雪花算法ID：" + snowflakeId);
+// 雪花算法 ID
+long snowflakeId = IdGenerator.getInstance().generateSnowflakeId();
 
-// 生成基于时间戳的ID
-String timestampId = IdGenerator.timestamp();
-System.out.println("时间戳ID：" + timestampId);
+// 时间戳 ID（毫秒 / 秒）
+long timestampId = IdGenerator.generateTimestampId();
+long timestampSecondId = IdGenerator.generateTimestampSecondId();
 
-// 生成带前缀的ID
-String prefixedId = IdGenerator.prefixed("USER");
-System.out.println("带前缀的ID：" + prefixedId);
+// 自增 ID
+long incrementId = IdGenerator.generateIncrementId();
+String prefixedId = IdGenerator.generateIncrementIdWithPrefix("USER_");
+
+// 指定长度随机 ID
+String randomId = IdGenerator.generateRandomId(16);
+
+// 日期趋势递增 ID，格式：yyyyMMdd + 8 位递增数字
+String dateId = DateIdTool.generateId();
+
+// 带业务类型前缀，格式：业务类型 + yyyyMMdd + 8 位递增数字
+String orderId = DateIdTool.generateIdWithBusinessType("ORDER");
 ```
 
-#### JWT令牌
+#### JWT 令牌
 
-提供JWT（JSON Web Token）的生成和解析功能：
+> 密钥长度需不少于 256 位（32 字节），否则构造 `JwtUtils` 时会抛出 `JOSEException`。
 
 ```java
-// 生成JWT令牌
-String secretKey = "your_secret_key";
+String secretKey = "your_256_bit_secret_key_at_least_32_bytes";
+JwtUtils jwtUtils = new JwtUtils(secretKey);
+
+// 生成 JWT 令牌（有效期 1 小时）
 Map<String, Object> claims = new HashMap<>();
-claims.put("userId", 123);
 claims.put("username", "张三");
 claims.put("roles", Arrays.asList("admin", "user"));
 
-String token = JwtUtils.generateToken(claims, secretKey, 3600); // 1小时有效期
-System.out.println("生成的JWT令牌：" + token);
+Date expiration = DateUtil.addHours(new Date(), 1);
+String token = jwtUtils.createToken("123", claims, expiration);
 
-// 解析JWT令牌
-Map<String, Object> parsedClaims = JwtUtils.parseToken(token, secretKey);
-System.out.println("解析的用户ID：" + parsedClaims.get("userId"));
-System.out.println("解析的用户名：" + parsedClaims.get("username"));
+// 验证令牌（校验签名与过期时间）
+boolean valid = jwtUtils.validateToken(token);
 
-// 验证JWT令牌
-boolean valid = JwtUtils.validateToken(token, secretKey);
-System.out.println("令牌是否有效：" + valid);
+// 读取自定义声明
+Object username = jwtUtils.getClaim(token, "username");
 
-// 获取令牌过期时间
-Date expiration = JwtUtils.getExpiration(token, secretKey);
-System.out.println("令牌过期时间：" + expiration);
+// 获取过期时间
+Date expirationTime = jwtUtils.getExpirationTime(token);
 ```
 
 #### 日志工具
 
-提供日志相关的工具类，简化日志的使用：
+`LogUtil` 提供静态日志输出方法；业务代码推荐使用 Lombok 的 `@Slf4j`：
 
 ```java
-// 获取日志记录器
-Logger logger = LogUtils.getLogger(MyClass.class);
+// 使用 LogUtil
+LogUtil.debug("调试信息");
+LogUtil.info("信息日志");
+LogUtil.warn("警告日志");
+LogUtil.error("错误日志");
+LogUtil.error("操作失败", exception);
 
-// 记录不同级别的日志
-logger.debug("调试信息");
-logger.info("信息日志");
-logger.warn("警告日志");
-logger.error("错误日志");
-
-// 带参数的日志
-logger.info("用户{}登录成功，IP地址：{}", "张三", "192.168.1.1");
-
-// 记录异常
-try {
-    // 业务逻辑
-} catch (Exception e) {
-    logger.error("操作失败", e);
-}
-
-// 使用@Slf4j注解（推荐）
-// 在类上添加@Slf4j注解后，可直接使用log变量
-// log.info("使用@Slf4j注解记录日志");
+// 推荐在类上使用 @Slf4j，直接使用 log 变量
+// log.info("用户 {} 登录成功，IP 地址：{}", "张三", "192.168.1.1");
 ```
 
 #### 邮件工具
 
-提供邮件发送功能，支持简单邮件、HTML邮件和带附件的邮件：
+> 需要自行引入 JavaMail 依赖（`javax.mail-api`、`com.sun.mail:javax.mail`）。
+
+##### 发送邮件
 
 ```java
-// 初始化邮件配置
-MailConfig config = new MailConfig();
-config.setHost("smtp.example.com");
-config.setPort(587);
-config.setUsername("your_email@example.com");
-config.setPassword("your_password");
-config.setFrom("your_email@example.com");
+String host = "smtp.example.com";
+int port = 587;
+String username = "your_email@example.com";
+String password = "your_password";
+String from = "your_email@example.com";
+String to = "recipient@example.com";
 
-// 创建邮件发送器
-MailSender sender = new MailSender(config);
+// 发送纯文本邮件（最后一个参数表示是否使用 SSL）
+boolean sent = MailUtils.sendTextMail(host, port, username, password, from, to,
+        "测试邮件", "这是一封测试邮件", true);
 
-// 发送简单邮件
-MailMessage message = new MailMessage();
-message.setTo(Arrays.asList("recipient@example.com"));
-message.setSubject("测试邮件");
-message.setText("这是一封测试邮件");
-sender.send(message);
-System.out.println("简单邮件发送成功");
-
-// 发送HTML邮件
-MailMessage htmlMessage = new MailMessage();
-htmlMessage.setTo(Arrays.asList("recipient@example.com"));
-htmlMessage.setSubject("HTML测试邮件");
-htmlMessage.setHtml("<h1>测试邮件</h1><p>这是一封HTML格式的测试邮件</p>");
-sender.send(htmlMessage);
-System.out.println("HTML邮件发送成功");
+// 发送 HTML 邮件
+boolean htmlSent = MailUtils.sendHtmlMail(host, port, username, password, from, to,
+        "HTML 测试邮件", "<h1>测试邮件</h1><p>这是一封 HTML 格式的测试邮件</p>", true);
 
 // 发送带附件的邮件
-MailMessage attachmentMessage = new MailMessage();
-attachmentMessage.setTo(Arrays.asList("recipient@example.com"));
-attachmentMessage.setSubject("带附件的测试邮件");
-attachmentMessage.setText("这是一封带附件的测试邮件");
-attachmentMessage.addAttachment("test.txt", new File("test.txt"));
-sender.send(attachmentMessage);
-System.out.println("带附件的邮件发送成功");
+boolean attachmentSent = MailUtils.sendMailWithAttachments(host, port, username, password, from, to,
+        "带附件的测试邮件", "这是一封带附件的测试邮件",
+        new File[]{new File("test.txt")}, true, false);
 ```
 
-#### URL处理
-
-提供URL相关的工具类，用于URL的解析、构建和处理：
+##### 读取与搜索邮件
 
 ```java
-// URL编码
-String original = "https://example.com/path?name=张三&age=25";
-String encoded = UrlUtils.encode(original);
-System.out.println("编码后的URL：" + encoded);
+// 连接邮件服务器（POP3 或 IMAP）
+Store store = MailReaderUtils.connect(MailReaderUtils.ProtocolType.IMAP,
+        "imap.example.com", 993, "your_email@example.com", "your_password", true);
 
-// URL解码
+// 打开文件夹并读取最近 10 封邮件
+Folder folder = MailReaderUtils.getFolder(store, "INBOX");
+List<MailReaderUtils.MailInfo> mails = MailReaderUtils.getMailList(folder, 10);
+for (MailReaderUtils.MailInfo mail : mails) {
+    System.out.println(mail.getSubject() + " - " + mail.getFrom() + " - " + mail.getSentDate());
+}
+
+// 读取邮件详情（正文与附件）
+Message[] messages = folder.getMessages();
+MailReaderUtils.MailDetail detail = MailReaderUtils.getMailDetail(messages[messages.length - 1]);
+System.out.println("文本正文：" + detail.getTextContent());
+if (detail.getAttachments() != null && !detail.getAttachments().isEmpty()) {
+    File saved = MailReaderUtils.downloadAttachment(detail.getAttachments().get(0), "D:/mail");
+}
+
+// 搜索邮件（以主题包含关键字为例）
+List<MailReaderUtils.MailInfo> searched = MailReaderUtils.searchMails(folder,
+        new SubjectTerm("通知"), 10);
+
+// 关闭连接
+MailReaderUtils.closeConnection(folder, store);
+```
+
+##### 删除邮件
+
+```java
+Store store = MailReaderUtils.connect(MailReaderUtils.ProtocolType.IMAP,
+        "imap.example.com", 993, "your_email@example.com", "your_password", true);
+
+Folder folder = MailDeleterUtils.openFolderForWrite(store, "INBOX");
+
+// 按索引、范围、搜索条件或全部删除
+boolean deleted = MailDeleterUtils.deleteMessageByIndex(folder, 0);
+int count = MailDeleterUtils.deleteMessagesBySearchTerm(folder, new SubjectTerm("广告"));
+// int all = MailDeleterUtils.deleteAllMessages(folder);
+
+// 关闭文件夹并提交删除（expunge=true）
+MailDeleterUtils.closeFolder(folder, true);
+```
+
+#### URL 处理
+
+`UrlUtils` 提供 URL 编解码：
+
+```java
+// URL 编码 / 解码（默认 UTF-8）
+String encoded = UrlUtils.encode("https://example.com/path?name=张三&age=25");
 String decoded = UrlUtils.decode(encoded);
-System.out.println("解码后的URL：" + decoded);
 
-// 构建URL
-UrlBuilder builder = new UrlBuilder("https://example.com");
-builder.addPath("api")
-       .addPath("users")
-       .addParam("page", "1")
-       .addParam("size", "10");
-String builtUrl = builder.build();
-System.out.println("构建的URL：" + builtUrl);
-
-// 解析URL
-UrlParser parser = new UrlParser("https://example.com/api/users?page=1&size=10");
-System.out.println("协议：" + parser.getScheme());
-System.out.println("主机：" + parser.getHost());
-System.out.println("路径：" + parser.getPath());
-System.out.println("页面参数：" + parser.getParam("page"));
-
-// 获取URL中的文件扩展名
-String extension = UrlUtils.getFileExtension("https://example.com/image.jpg");
-System.out.println("文件扩展名：" + extension);
+// 指定字符集
+String gbkEncoded = UrlUtils.encode("张三", "GBK");
+String gbkDecoded = UrlUtils.decode(gbkEncoded, "GBK");
 ```
 
 ### 七牛云对象存储工具
 
+> 需要自行引入 `com.qiniu:qiniu-java-sdk`。
+
 #### 初始化配置
 
 ```java
-// 初始化七牛云配置
 QiniuConfig config = new QiniuConfig();
 config.setAccessKey("your_access_key");
 config.setSecretKey("your_secret_key");
 config.setBucket("your_bucket");
-config.setDomain("your_domain");
-config.setZone(QiniuConfig.Zone.HUADONG); // 设置存储区域
+config.setDomain("https://your_domain");
+config.setRegion("z0"); // z0-华东、z1-华北、z2-华南、na0-北美、as0-亚太（默认华东）
+config.setUploadTimeout(30000); // 上传超时时间（毫秒）
+config.setDownloadExpire(3600); // 私有下载链接过期时间（秒）
 
-// 初始化七牛云工具
 QiniuUtils qiniuUtils = new QiniuUtils(config);
 ```
 
 #### 文件上传
 
 ```java
-// 从本地文件上传
-String localFilePath = "D:/upload/test.jpg";
-String key = "test.jpg";
-String url = qiniuUtils.upload(localFilePath, key);
-System.out.println("上传成功，访问地址：" + url);
+// 从本地文件上传，返回 DefaultPutRet
+DefaultPutRet putRet = qiniuUtils.uploadFile("D:/upload/test.jpg", "test.jpg");
+System.out.println("上传成功，key：" + putRet.key + "，访问地址：" + qiniuUtils.getPublicUrl(putRet.key));
 
 // 从字节数组上传
 byte[] data = "Hello Qiniu".getBytes();
-String byteKey = "hello.txt";
-String byteUrl = qiniuUtils.upload(data, byteKey);
-System.out.println("字节数组上传成功，访问地址：" + byteUrl);
+DefaultPutRet byteRet = qiniuUtils.uploadBytes(data, "hello.txt");
 
-// 从输入流上传
+// 从输入流上传（需传入文件大小）
 try (InputStream inputStream = new FileInputStream("D:/upload/test.jpg")) {
-    String streamKey = "stream.jpg";
-    String streamUrl = qiniuUtils.upload(inputStream, streamKey);
-    System.out.println("输入流上传成功，访问地址：" + streamUrl);
-} catch (Exception e) {
-    e.printStackTrace();
+    DefaultPutRet streamRet = qiniuUtils.uploadStream(inputStream, "stream.jpg", new File("D:/upload/test.jpg").length());
 }
 ```
 
-#### 文件下载
+#### 访问链接
 
 ```java
-// 下载文件
-String key = "test.jpg";
-String savePath = "D:/downloads/test.jpg";
-qiniuUtils.download(key, savePath);
-System.out.println("文件下载成功");
+// 公开访问链接
+String publicUrl = qiniuUtils.getPublicUrl("test.jpg");
+
+// 私有访问链接（带签名，默认使用 downloadExpire 过期时间）
+String privateUrl = qiniuUtils.getPrivateUrl("test.jpg");
+
+// 指定过期时间（秒）
+String customPrivateUrl = qiniuUtils.getPrivateUrl("test.jpg", 600);
+
+// 生成上传凭证
+String uploadToken = qiniuUtils.generateUploadToken();
+String expiringToken = qiniuUtils.generateUploadToken(3600);
 ```
 
-#### 文件删除
+#### 文件管理
 
 ```java
 // 删除文件
-String key = "test.jpg";
-boolean success = qiniuUtils.delete(key);
-System.out.println("文件删除" + (success ? "成功" : "失败"));
-```
+boolean deleted = qiniuUtils.deleteFile("test.jpg");
 
-#### 文件重命名
+// 重命名（同存储空间内移动）
+boolean renamed = qiniuUtils.renameFile("test.jpg", "new_test.jpg");
 
-```java
-// 文件重命名
-String oldKey = "test.jpg";
-String newKey = "new_test.jpg";
-boolean success = qiniuUtils.rename(oldKey, newKey);
-System.out.println("文件重命名" + (success ? "成功" : "失败"));
+// 复制文件
+boolean copied = qiniuUtils.copyFile("test.jpg", "copy_test.jpg");
+
+// 移动 / 复制到其他存储空间
+boolean moved = qiniuUtils.moveFile("test.jpg", "target_bucket", "test.jpg");
+boolean copiedToBucket = qiniuUtils.copyFile("test.jpg", "target_bucket", "test.jpg");
 ```
 
 ### 加密解密工具
 
-#### AES加解密
+#### AES 加解密
+
+> 推荐使用 GCM 模式（`encrypt` / `decrypt`），自带随机 IV 与完整性校验。
 
 ```java
-// 生成密钥
-String key = AESUtil.generateKey();
-System.out.println("生成的密钥：" + key);
+// 生成默认 256 位密钥
+SecretKey key = AESUtil.generateKey();
 
-// 加密
-String plaintext = "Hello AES";
-String ciphertext = AESUtil.encrypt(plaintext, key);
-System.out.println("加密后：" + ciphertext);
+// 加密 / 解密（GCM 模式，密文为 Base64，包含 IV）
+String ciphertext = AESUtil.encrypt("Hello AES", key);
+String plaintext = AESUtil.decrypt(ciphertext, key);
 
-// 解密
-String decrypted = AESUtil.decrypt(ciphertext, key);
-System.out.println("解密后：" + decrypted);
+// 密钥导出 / 导入
+String keyString = AESUtil.exportKey(key);
+SecretKey restoredKey = AESUtil.importKeyFromString(keyString);
+
+// 其他模式
+byte[] keyBytes = AESUtil.generateKeyBytes();
+String ecbCipher = AESUtil.encryptWithECB("Hello AES", keyBytes);
+String ecbPlain = AESUtil.decryptWithECB(ecbCipher, keyBytes);
 ```
 
-#### RSA加解密
+#### RSA 加解密与签名
 
 ```java
-// 生成密钥对
-RSAUtil.KeyPair keyPair = RSAUtil.generateKeyPair();
-System.out.println("公钥：" + keyPair.getPublicKey());
-System.out.println("私钥：" + keyPair.getPrivateKey());
+// 生成密钥对（默认 2048 位）
+KeyPair keyPair = RSAUtil.generateKeyPair();
 
-// 加密
-String plaintext = "Hello RSA";
-String ciphertext = RSAUtil.encrypt(plaintext, keyPair.getPublicKey());
-System.out.println("加密后：" + ciphertext);
+// 公钥加密、私钥解密
+String ciphertext = RSAUtil.encryptByPublicKey("Hello RSA", keyPair.getPublic());
+String plaintext = RSAUtil.decryptByPrivateKey(ciphertext, keyPair.getPrivate());
 
-// 解密
-String decrypted = RSAUtil.decrypt(ciphertext, keyPair.getPrivateKey());
-System.out.println("解密后：" + decrypted);
+// 私钥签名、公钥验签
+String signature = RSAUtil.sign("Hello RSA", keyPair.getPrivate());
+boolean verified = RSAUtil.verify("Hello RSA", keyPair.getPublic(), signature);
 
-// 签名
-String signature = RSAUtil.sign(plaintext, keyPair.getPrivateKey());
-System.out.println("签名：" + signature);
-
-// 验签
-boolean verified = RSAUtil.verify(plaintext, signature, keyPair.getPublicKey());
-System.out.println("验签" + (verified ? "成功" : "失败"));
+// 密钥导入导出（Base64）
+String publicKeyStr = RSAUtil.exportPublicKey(keyPair.getPublic());
+String privateKeyStr = RSAUtil.exportPrivateKey(keyPair.getPrivate());
+PublicKey publicKey = RSAUtil.importPublicKey(publicKeyStr);
+PrivateKey privateKey = RSAUtil.importPrivateKey(privateKeyStr);
 ```
 
 #### 摘要算法
 
 ```java
-// MD5
+// MD5 / SHA 系列（均返回十六进制小写字符串）
 String md5 = DigestUtil.md5("Hello MD5");
-System.out.println("MD5：" + md5);
-
-// SHA-1
 String sha1 = DigestUtil.sha1("Hello SHA1");
-System.out.println("SHA-1：" + sha1);
-
-// SHA-256
 String sha256 = DigestUtil.sha256("Hello SHA256");
-System.out.println("SHA-256：" + sha256);
-
-// SHA-512
 String sha512 = DigestUtil.sha512("Hello SHA512");
-System.out.println("SHA-512：" + sha512);
+
+// 文件摘要
+String fileMd5 = DigestUtil.md5File("D:/test.txt");
+
+// HMAC
+String hmac = DigestUtil.hmacSha256("Hello HMAC", "secret_key");
 ```
+
+#### DSA 签名
+
+```java
+// 生成密钥对（默认 2048 位）
+KeyPair keyPair = DSAUtil.generateKeyPair();
+
+// 签名与验签
+String signature = DSAUtil.sign("Hello DSA", keyPair.getPrivate());
+boolean verified = DSAUtil.verify("Hello DSA", keyPair.getPublic(), signature);
+```
+
+> `io.github.jukejuke.tool.crypto.SecureUtil` 已标记 `@Deprecated`，请改用 `AESUtil`、`RSAUtil`、`DigestUtil`、`DSAUtil`。
 
 ### 系统工具类
 
-#### Hosts文件管理
+#### Hosts 文件管理
+
+> 修改系统 Hosts 文件通常需要管理员权限。
 
 ```java
-// 读取Hosts文件
-List<String> hosts = HostsFileManager.readHosts();
-System.out.println("Hosts文件内容：");
-for (String line : hosts) {
-    System.out.println(line);
-}
+// 默认操作系统 Hosts 文件，也可传入自定义路径
+HostsFileManager hostsFileManager = new HostsFileManager();
 
-// 添加Hosts条目
-boolean added = HostsFileManager.addHost("127.0.0.1", "localhost");
-System.out.println("添加Hosts条目" + (added ? "成功" : "失败"));
+// 读取 Hosts 文件
+List<String> hosts = hostsFileManager.readHostsFile();
 
-// 删除Hosts条目
-boolean removed = HostsFileManager.removeHost("127.0.0.1", "localhost");
-System.out.println("删除Hosts条目" + (removed ? "成功" : "失败"));
+// 添加 / 删除映射
+boolean added = hostsFileManager.addHostMapping("127.0.0.1", "example.local");
+boolean removed = hostsFileManager.removeHostMapping("example.local");
 
-// 备份Hosts文件
-HostsFileManager.backupHosts();
-System.out.println("Hosts文件备份成功");
+// 查找映射
+String ip = hostsFileManager.findHostMapping("example.local");
+Map<String, String> all = hostsFileManager.getAllHostMappings();
+
+// 备份与恢复
+String backupPath = hostsFileManager.backupHostsFile();
+hostsFileManager.restoreHostsFile(backupPath);
 ```
 
-#### DNS解析工具
+#### DNS 与 IP 解析工具
 
 ```java
-// DNS解析
-List<String> ips = DnsResolver.resolve("www.example.com");
-System.out.println("DNS解析结果：");
-for (String ip : ips) {
-    System.out.println(ip);
-}
+// 使用指定 DNS 服务器解析 A 记录
+List<String> ips = DnsResolver.resolveARecord("www.example.com", "8.8.8.8");
 
-// DNS over HTTPS查询
-List<String> dohIps = DoHQuery.query("www.example.com");
-System.out.println("DoH查询结果：");
-for (String ip : dohIps) {
-    System.out.println(ip);
-}
+// DNS over HTTPS 查询（dohHost 为服务主机名）
+DoHQuery dohQuery = new DoHQuery();
+List<String> dohIps = dohQuery.query("dns.alidns.com", "www.example.com", "A");
+
+// 通过 HTTP 代理进行 DoH 查询
+DoHWithHttpProxy proxyDoh = new DoHWithHttpProxy();
+List<String> proxyIps = proxyDoh.queryWithProxy("127.0.0.1", 7890,
+        "dns.alidns.com", "www.example.com", "A");
+
+// 通过代理使用 dnsjava 解析
+List<String> dnsJavaIps = ProxyDnsResolver.resolveViaDnsJava("www.example.com",
+        "8.8.8.8", "127.0.0.1", 7890);
+
+// 本机 DNS 解析
+IPAddressResolver resolver = new IPAddressResolver();
+List<String> addressList = resolver.getIpAddresses("www.example.com");
+String firstIp = resolver.getFirstIpAddress("www.example.com");
+boolean resolvable = resolver.isResolvable("www.example.com");
+
+// 通过代理解析域名 IP
+ProxyIPAddressResolver proxyResolver = new ProxyIPAddressResolver("127.0.0.1", 7890);
+List<String> proxyAddressList = proxyResolver.getIpAddresses("www.example.com");
 ```
 
 #### 进程管理
 
 ```java
-// 获取进程管理器
-ProcessManager processManager = ProcessManagerFactory.getProcessManager();
+// 根据当前操作系统创建进程管理器（Windows 使用 taskkill，Linux 使用 kill）
+ProcessManager processManager = ProcessManagerFactory.createProcessManager(
+        "C:/Windows/System32/notepad.exe", "notepad.exe");
 
-// 启动进程
-Process process = processManager.startProcess("notepad.exe");
-System.out.println("进程启动成功，PID：" + processManager.getProcessId(process));
+// 启动、检查、重启、停止
+boolean started = processManager.start();
+boolean running = processManager.isRunning();
+processManager.restart();
+boolean stopped = processManager.stop();
 
-// 检查进程是否运行
-boolean isRunning = processManager.isProcessRunning(process);
-System.out.println("进程是否运行：" + isRunning);
-
-// 终止进程
-processManager.stopProcess(process);
-System.out.println("进程终止成功");
+// 执行命令并返回输出
+String output = ProcessManagerFactory.executeCommand("echo hello");
 ```
 
-### MySQL工具
+### 数据库工具
 
-提供MySQL数据库操作的便捷封装，支持连接池管理、SQL执行和查询功能：
+#### MySQL 工具（静态单数据源）
+
+> 需要自行引入 `mysql:mysql-connector-java` 与 `com.zaxxer:HikariCP`。
 
 ```java
-// 方式1：从默认配置文件初始化
+// 方式 1：从默认配置文件 mysql-template.properties 初始化
 MysqlUtils.init();
 
-// 方式2：从指定配置文件初始化
+// 方式 2：从指定 classpath 配置文件初始化
 MysqlUtils.init("mysql.properties");
 
-// 方式3：使用配置对象初始化
+// 方式 3：使用配置对象初始化
 MysqlConfig config = new MysqlConfig();
-config.setUrl("jdbc:mysql://localhost:3306/test");
+config.setUrl("jdbc:mysql://localhost:3306/test?useSSL=false&serverTimezone=Asia/Shanghai");
 config.setUser("root");
 config.setPass("password");
 config.setShowSql(true);
 config.setFormatSql(true);
 config.setShowParams(true);
+config.setMaximumPoolSize(10);
 MysqlUtils.init(config);
 
-// 执行更新操作
+// 更新操作
 int affectedRows = MysqlUtils.update("INSERT INTO users(name, age) VALUES (?, ?)", "张三", 25);
-System.out.println("影响行数：" + affectedRows);
 
-// 执行查询操作
+// 查询列表
 List<Map<String, Object>> users = MysqlUtils.selectList("SELECT * FROM users WHERE age > ?", 18);
-for (Map<String, Object> user : users) {
-    System.out.println("用户ID: " + user.get("id") + ", 姓名: " + user.get("name"));
-}
 
-// 查询单条记录
+// 查询单条
 Map<String, Object> user = MysqlUtils.selectOne("SELECT * FROM users WHERE id = ?", 1);
-if (user != null) {
-    System.out.println(user);
-}
 
-// 从文件读取SQL并执行
-List<Map<String, Object>> result = MysqlUtils.selectListFromFile("query.sql");
-
-// 从资源文件读取SQL并执行
+// 从文件 / classpath 资源读取 SQL 并执行
+List<Map<String, Object>> fileResult = MysqlUtils.selectListFromFile("D:/sql/query.sql");
 List<Map<String, Object>> resourceResult = MysqlUtils.selectListFromResource("sql/query.sql");
+int updated = MysqlUtils.updateFromResource("sql/update.sql", 1);
 
 // 关闭连接池
 MysqlUtils.shutdown();
 ```
+
+#### 多数据源工具（实例化）
+
+`DatabaseConfig`、`DatabaseClient`、`DatabaseManager` 为实例化对象，可同时管理多个不同数据库连接。
+
+```java
+// 构建配置（也可使用 new DatabaseConfig().loadFromClasspath("database.properties")）
+DatabaseConfig config = DatabaseConfig.builder()
+        .url("jdbc:mysql://localhost:3306/test?useSSL=false&serverTimezone=Asia/Shanghai")
+        .user("root")
+        .pass("password")
+        .showSql(true)
+        .formatSql(true)
+        .showParams(true)
+        .maximumPoolSize(10)
+        .build();
+
+// 创建数据库客户端
+DatabaseClient client = new DatabaseClient(config);
+
+int affectedRows = client.update("INSERT INTO users(name, age) VALUES (?, ?)", "张三", 25);
+List<Map<String, Object>> users = client.selectList("SELECT * FROM users WHERE age > ?", 18);
+Map<String, Object> user = client.selectOne("SELECT * FROM users WHERE id = ?", 1);
+
+// 关闭客户端连接池
+client.close();
+
+// 多数据源管理
+DatabaseManager manager = new DatabaseManager();
+manager.register("main", config);
+manager.register("report", new DatabaseClient("jdbc:mysql://localhost:3306/report", "root", "password"));
+
+DatabaseClient mainClient = manager.get("main");
+Set<String> names = manager.names();
+
+manager.close("report");
+manager.closeAll();
+```
+
+`DatabaseConfig` 还支持从配置文件加载，配置键包括 `url`、`user`、`pass`、`showSql`、`formatSql`、`showParams`、`sqlLevel`、`minimumIdle`、`maximumPoolSize`、`connectionTimeout`、`idleTimeout`、`maxLifetime`、`connectionTestQuery`、`connectionTestOnBorrow`。
 
 ### 图片处理工具
 
 提供图片压缩和缩放功能：
 
 ```java
-// 压缩图片（保持原尺寸，默认质量0.8）
+// 压缩图片（保持原尺寸，默认质量 0.8）
 boolean success = ImageUtils.compressImage("input.jpg", "output.jpg");
 
 // 指定压缩质量
-boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.7f);
+boolean success2 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.7f);
 
 // 指定最大宽度（等比例缩放）
-boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920);
+boolean success3 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920);
 
 // 指定最大宽度和高度
-boolean success = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920, 1080);
+boolean success4 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920, 1080);
 
 // 压缩到指定大小（KB）
-boolean success = ImageUtils.compressImageToSize("input.jpg", "output.jpg", 500); // 最大500KB
+boolean success5 = ImageUtils.compressImageToSize("input.jpg", "output.jpg", 500);
 ```
 
 ### 数学计算工具
 
-提供 BigDecimal 数学计算工具，避免浮点精度问题：
+提供 `BigDecimalMath` 以及 `DoubleMath`、`FloatMath`、`IntegerMath`、`LongMath` 包装类型计算工具，避免浮点精度问题：
 
 ```java
-// BigDecimal 运算
 BigDecimal a = new BigDecimal("10.5");
 BigDecimal b = new BigDecimal("3.2");
 
-// 加法
+// 四则运算
 BigDecimal sum = BigDecimalMath.add(a, b);
-
-// 减法
 BigDecimal diff = BigDecimalMath.subtract(a, b);
-
-// 乘法
 BigDecimal product = BigDecimalMath.multiply(a, b);
-
-// 除法（默认精度10位）
 BigDecimal quotient = BigDecimalMath.divide(a, b);
-
-// 除法（指定精度）
-BigDecimal quotient = BigDecimalMath.divide(a, b, 4);
+BigDecimal quotient2 = BigDecimalMath.divide(a, b, 4);
+BigDecimal remainder = BigDecimalMath.remainder(a, b);
 
 // 比较运算
 boolean greater = BigDecimalMath.greaterThan(a, b);
 boolean less = BigDecimalMath.lessThan(a, b);
 boolean equal = BigDecimalMath.equals(a, b);
 
-// 四舍五入
+// 取整、最值、幂运算
 BigDecimal rounded = BigDecimalMath.round(a, 2);
-
-// 最大值/最小值
 BigDecimal max = BigDecimalMath.max(a, b);
 BigDecimal min = BigDecimalMath.min(a, b);
+BigDecimal pow = BigDecimalMath.pow(a, 2);
 
 // 类型转换
 BigDecimal bd = BigDecimalMath.toBigDecimal("123.45");
 int intValue = BigDecimalMath.toInt(bd);
 double doubleValue = BigDecimalMath.toDouble(bd);
+String plain = BigDecimalMath.toPlainString(bd);
+
+// 包装类型工具示例
+Double d = DoubleMath.add(0.1, 0.2);
+Integer i = IntegerMath.multiply(3, 4);
 ```
 
-### ZIP压缩工具
+### ZIP 压缩工具
 
 提供文件和目录的压缩与解压功能：
 
@@ -1085,18 +1182,18 @@ double doubleValue = BigDecimalMath.toDouble(bd);
 boolean success = ZipUtils.zipFile("file.txt", "file.zip");
 
 // 压缩目录
-boolean success = ZipUtils.zipDirectory("documents/", "documents.zip");
+boolean success2 = ZipUtils.zipDirectory("documents/", "documents.zip");
 
 // 压缩多个文件或目录
 String[] sources = {"file1.txt", "file2.txt", "images/"};
-boolean success = ZipUtils.zipFiles(sources, "archive.zip");
+boolean success3 = ZipUtils.zipFiles(sources, "archive.zip");
 
-// 解压ZIP文件
-boolean success = ZipUtils.unzip("archive.zip", "dest/");
+// 解压 ZIP 文件
+boolean success4 = ZipUtils.unzip("archive.zip", "dest/");
 
 // 指定字符集（解决中文乱码问题）
-boolean success = ZipUtils.zipFile("file.txt", "file.zip", StandardCharsets.UTF_8);
-boolean success = ZipUtils.unzip("archive.zip", "dest/", StandardCharsets.UTF_8);
+boolean success5 = ZipUtils.zipFile("file.txt", "file.zip", StandardCharsets.UTF_8);
+boolean success6 = ZipUtils.unzip("archive.zip", "dest/", StandardCharsets.UTF_8);
 ```
 
 ### 许可证管理
@@ -1105,74 +1202,96 @@ boolean success = ZipUtils.unzip("archive.zip", "dest/", StandardCharsets.UTF_8)
 
 ```java
 // 获取硬件信息
-String hardwareId = HardwareUtils.getHardwareId();
-System.out.println("硬件标识：" + hardwareId);
-
-// 获取CPU ID
-String cpuId = HardwareUtils.getCpuId();
-System.out.println("CPU ID：" + cpuId);
-
-// 获取硬盘ID
-String diskId = HardwareUtils.getDiskId();
-System.out.println("硬盘ID：" + diskId);
-
-// 获取MAC地址
-String macAddress = HardwareUtils.getMacAddress();
-System.out.println("MAC地址：" + macAddress);
+String hardwareId = HardwareUtils.generateHardwareId();
+String cpuSerial = HardwareUtils.getCpuSerial();
+String diskSerial = HardwareUtils.getHardDiskSerial();
+List<String> macAddresses = HardwareUtils.getMacAddresses();
+String firstMac = HardwareUtils.getFirstMacAddress();
+String osName = HardwareUtils.getOsName();
 ```
 
 #### 许可证生成与验证
 
-```java
-// 生成许可证
-String hardwareId = HardwareUtils.getHardwareId();
-String license = LicenseUtils.generateLicense(hardwareId, 365); // 365天有效期
-System.out.println("生成的许可证：" + license);
+> 使用 HMAC 方式时密钥长度需不少于 256 位（32 字节）；也可使用 RSA 公私钥构造 `LicenseUtils`。
 
-// 验证许可证
-LicenseInfo licenseInfo = LicenseUtils.verifyLicense(license, hardwareId);
-if (licenseInfo.isValid()) {
-    System.out.println("许可证有效");
-    System.out.println("有效期至：" + licenseInfo.getExpiryDate());
-} else {
-    System.out.println("许可证无效：" + licenseInfo.getErrorMessage());
-}
+```java
+String secret = "your_256_bit_secret_key_at_least_32_bytes";
+LicenseUtils licenseUtils = new LicenseUtils(secret);
+
+// 构建授权信息
+LicenseInfo licenseInfo = new LicenseInfo();
+licenseInfo.setProductName("MyApp");
+licenseInfo.setProductVersion("1.0.0");
+licenseInfo.setLicensee("某公司");
+licenseInfo.setHardwareId(HardwareUtils.generateHardwareId());
+licenseInfo.setExpirationDate(DateUtil.addDays(new Date(), 365)); // 365 天有效期
+
+// 生成授权码
+String licenseCode = licenseUtils.generateLicense(licenseInfo);
+
+// 验证授权码
+boolean valid = licenseUtils.validateLicense(licenseCode);
+
+// 解析授权信息
+LicenseInfo parsed = licenseUtils.parseLicense(licenseCode);
+
+// 校验硬件绑定、功能开关与过期时间
+boolean hardwareMatched = licenseUtils.validateHardwareBinding(licenseCode, HardwareUtils.generateHardwareId());
+boolean hasFeature = licenseUtils.hasFeature(licenseCode, "report");
+Date expirationDate = licenseUtils.getExpirationTime(licenseCode);
+
+// 生成简单授权码
+String simpleLicense = licenseUtils.generateSimpleLicense("MyApp", "某公司", DateUtil.addDays(new Date(), 30));
 ```
 
-### API响应封装
+### API 响应封装
+
+> 统一响应封装位于 `io.github.jukejuke.api` 包；`io.github.jukejuke.tool.response` 包下的 `ApiResponse`、`ResponseStatus`、`ResponseUtils` 已标记 `@Deprecated`，建议使用 `api` 包。
 
 #### 统一响应结果
 
 ```java
 // 成功响应
 ApiResponse<String> successResponse = ApiResponse.success("操作成功");
-System.out.println("成功响应：" + successResponse);
+ApiResponse<Void> emptyResponse = ApiResponse.success();
 
 // 失败响应
 ApiResponse<String> failResponse = ApiResponse.fail(ApiCode.INTERNAL_SERVER_ERROR, "操作失败");
-System.out.println("失败响应：" + failResponse);
+ApiResponse<String> failByCode = ApiResponse.fail(ApiCode.BAD_REQUEST);
+ApiResponse<String> failCustom = ApiResponse.fail(500, "自定义错误");
 
 // 带数据的响应
 User user = new User(1, "张三", 25, "zhangsan@example.com");
 ApiResponse<User> dataResponse = ApiResponse.success(user);
-System.out.println("带数据的响应：" + dataResponse);
+
+// 获取字段
+System.out.println(dataResponse.getCode());
+System.out.println(dataResponse.getMessage());
+System.out.println(dataResponse.getData());
 ```
 
-#### 分页响应
+#### 分页请求与分页响应
 
 ```java
+// 分页请求
+PageRequest pageRequest = PageRequest.of(1, 10);
+int offset = pageRequest.getOffset();
+PageRequest sortedRequest = PageRequest.of(1, 20, "create_time", "DESC");
+
 // 分页响应
 List<User> userList = new ArrayList<>();
 userList.add(new User(1, "张三", 25, "zhangsan@example.com"));
 userList.add(new User(2, "李四", 30, "lisi@example.com"));
 
-PageResponse<User> pageResponse = PageResponse.success(userList, 1, 10, 2);
-System.out.println("分页响应：" + pageResponse);
+PageResponse<User> pageResponse = PageResponse.of(100, 10, 1, userList);
 System.out.println("总记录数：" + pageResponse.getTotal());
-System.out.println("每页记录数：" + pageResponse.getSize());
-System.out.println("当前页码：" + pageResponse.getCurrent());
+System.out.println("每页记录数：" + pageResponse.getPageSize());
+System.out.println("当前页码：" + pageResponse.getPageNum());
 System.out.println("总页数：" + pageResponse.getPages());
-System.out.println("数据列表：" + pageResponse.getRecords());
+System.out.println("数据列表：" + pageResponse.getList());
+
+// 包装为 ApiResponse
+ApiResponse<PageResponse<User>> wrapped = pageResponse.toApiResponse();
 ```
 
 ## 项目结构
@@ -1180,50 +1299,49 @@ System.out.println("数据列表：" + pageResponse.getRecords());
 ### 核心模块
 
 - **地理编码服务**：`src/main/java/io/github/jukejuke/map/`
-  - 高德地图：`amap/` 目录
+  - 高德地图：`amap/` 目录（POI 搜索位于 `amap/poi2/`）
   - 天地图：`tianditu/` 目录
-  - 坐标转换工具：`util/` 目录
+  - 本地坐标转换：`util/` 目录
+
+- **企业微信 API**：`src/main/java/io/github/jukejuke/wecom/`
+  - 访问凭证：`auth/` 目录
+  - 微信客服：`kf/` 目录
 
 - **通用工具类**：`src/main/java/io/github/jukejuke/tool/`
   - 注解工具：`annotation/` 目录
-  - Bean转换工具：`bean/` 目录
+  - Bean 转换工具：`bean/` 目录
   - 配置文件处理：`config/` 目录
-  - 加密解密工具：`crypto/` 目录
+  - 加密解密工具：`crypto/` 目录（`aes/`、`rsa/`、`digest/`、`dsa/`）
+  - 数据库工具：`database/` 目录
   - 日期时间处理：`date/` 目录
-  - DNS解析工具：`dns/` 目录
-  - Excel工具：`excel/` 目录
+  - DNS 解析工具：`dns/` 目录
+  - Excel 工具：`excel/` 目录
   - 进程管理：`exec/` 目录
   - 文件操作：`file/` 目录
-  - Freemarker模板：`freemarker/` 目录
-  - HTTP请求：`http/` 目录
-  - ID生成：`id/` 目录
-  - JWT令牌：`jwt/` 目录
+  - Freemarker 模板：`freemarker/` 目录
+  - HTTP 请求：`http/` 目录
+  - ID 生成：`id/` 目录
+  - 图片处理：`image/` 目录
+  - IP 解析：`ip/` 目录
+  - JWT 令牌：`jwt/` 目录
   - 许可证管理：`license/` 目录
   - 日志工具：`log/` 目录
   - 邮件工具：`mail/` 目录
-  - 响应封装：`response/` 目录
-  - 字符串处理：`string/` 目录
-  - URL处理：`url/` 目录
-  - 图片处理：`image/` 目录
   - 数学计算：`math/` 目录
-  - ZIP压缩：`zip/` 目录
+  - MySQL 工具：`mysql/` 目录
+  - 响应封装（已废弃）：`response/` 目录
+  - 字符串处理：`string/` 目录
+  - URL 处理：`url/` 目录
+  - ZIP 压缩：`zip/` 目录
 
 - **七牛云对象存储**：`src/main/java/io/github/jukejuke/qiniu/`
 
-- **API响应封装**：`src/main/java/io/github/jukejuke/api/`
-
-- **MySQL工具**：`src/main/java/io/github/jukejuke/tool/mysql/`
-
-- **图片处理**：`src/main/java/io/github/jukejuke/tool/image/`
-
-- **数学计算**：`src/main/java/io/github/jukejuke/tool/math/`
-
-- **ZIP压缩**：`src/main/java/io/github/jukejuke/tool/zip/`
+- **API 响应封装**：`src/main/java/io/github/jukejuke/api/`
 
 ### 测试模块
 
 - **测试代码**：`src/test/java/io/github/jukejuke/`
-  - 包含各个模块的测试用例和示例代码
+  - 包含各个模块的测试用例和示例代码（部分 `*Example` 类提供 `main` 方法示例）
 
 ## 常见问题与解决方案
 
@@ -1232,43 +1350,60 @@ System.out.println("数据列表：" + pageResponse.getRecords());
 **问题**：调用地理编码服务时返回错误信息
 
 **解决方案**：
-1. 检查API密钥是否正确
+1. 检查 API 密钥是否正确
 2. 检查网络连接是否正常
-3. 检查请求参数是否符合API要求
-4. 查看API文档，了解错误码含义
+3. 检查请求参数是否符合 API 要求
+4. 查看响应中的 `status`、`info` / `msg` 字段了解错误原因
 
-### Excel工具
+### Excel 工具
 
 **问题**：导出大量数据时内存溢出
 
-**解决方案**：使用流式导出方法 `exportWithAnnotationStreaming` 或 `exportWithStream`，这些方法使用SXSSFWorkbook，会将数据写入临时文件，避免内存溢出。
+**解决方案**：使用流式导出方法 `exportWithAnnotationStreaming` 或 `exportWithStream`，这些方法使用 SXSSFWorkbook，会将数据写入临时文件，避免内存溢出。
 
-### HTTP工具
+**问题**：出现 `NoClassDefFoundError: org/apache/poi/...`
 
-**问题**：HTTP请求超时
+**解决方案**：本库将 POI 声明为 `provided`，需在项目中自行引入 `poi` 和 `poi-ooxml`。
+
+### HTTP 工具
+
+**问题**：HTTP 请求超时
 
 **解决方案**：
 1. 检查网络连接是否正常
 2. 检查目标服务器是否可访问
-3. 考虑增加超时时间（目前默认15秒）
+3. 注意 `HttpUtil` 内部会关闭 JVM 全局的 SSL 校验（影响 `HttpsURLConnection` 默认行为），生产环境对 TLS 校验有要求时建议改用 OkHttp 自行控制
+
+### 企业微信接口
+
+**问题**：调用接口返回错误码
+
+**解决方案**：
+1. 确认 `corpId`、`corpSecret` 正确，且 `access_token` 未过期
+2. 检查应用是否具有对应接口权限
+3. 根据响应中的 `errcode`、`errmsg` 排查具体原因
+
+### 数据库工具
+
+**问题**：出现 `NoClassDefFoundError: com/zaxxer/hikari/HikariDataSource`
+
+**解决方案**：需自行引入 `mysql:mysql-connector-java` 与 `com.zaxxer:HikariCP`。
 
 ### 七牛云工具
 
 **问题**：文件上传失败
 
 **解决方案**：
-1. 检查七牛云配置是否正确（Access Key、Secret Key、Bucket等）
+1. 检查七牛云配置是否正确（Access Key、Secret Key、Bucket、Region 等）
 2. 检查网络连接是否正常
 3. 检查文件是否存在且可读取
 4. 查看七牛云文档，了解错误码含义
 
 ## 总结
 
-JK Tool 是一个功能丰富的 Java 工具库，提供了地理编码服务、坐标转换、通用工具类、七牛云对象存储工具、加密解密工具、系统工具类和API响应封装等功能。该项目设计简洁，使用方便，适用于各种 Java 应用场景。
+JK Tool 是一个功能丰富的 Java 工具库，提供地理编码服务、坐标转换、企业微信 API、通用工具类、七牛云对象存储工具、加密解密工具、系统工具类、数据库操作和 API 响应封装等功能。该项目设计简洁，使用方便，适用于各种 Java 应用场景。
 
-通过本使用文档，您应该已经了解了 JK Tool 的主要功能和使用方法。如果您在使用过程中遇到任何问题，请参考常见问题与解决方案部分，或查看项目的测试代码和示例代码。
-
-希望 JK Tool 能够为您的 Java 项目开发提供帮助！
+通过本文档，您应该已经了解了 JK Tool 的主要功能和使用方法。如果您在使用过程中遇到任何问题，请参考常见问题与解决方案部分，或查看项目的测试代码和示例代码。
 
 ## 许可证
 

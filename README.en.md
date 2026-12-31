@@ -1,6 +1,6 @@
 # JK Tool
 
-JK Tool is a Java-based utility library that provides rich functional modules, including geocoding services, coordinate conversion, general utilities, Qiniu Cloud object storage tools, encryption and decryption tools, system utilities, and API response wrappers. This project is suitable for Java applications that need to integrate various tool functions.
+JK Tool is a Java-based utility library that provides geocoding services, coordinate conversion, WeCom (Enterprise WeChat) APIs, general utilities, Qiniu Cloud object storage tools, encryption and decryption tools, system utilities, database tools, and API response wrappers. This project is suitable for Java applications that need to integrate various tool functions.
 
 ## Quick Start
 
@@ -19,27 +19,43 @@ Add the following dependency to your project's `pom.xml`:
 <dependency>
     <groupId>io.github.jukejuke</groupId>
     <artifactId>jk-tool</artifactId>
-    <version>0.0.7</version>
+    <version>0.0.9</version>
 </dependency>
 ```
 
 #### Gradle
 
 ```gradle
-implementation 'io.github.jukejuke:jk-tool:0.0.5'
+implementation 'io.github.jukejuke:jk-tool:0.0.9'
 ```
 
 #### Direct Download
 
 Click the link below to download `jk-tool-X.X.X.jar`:
 
-- [Maven Central Repository](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.5/)
+- [Maven Central Repository](https://repo1.maven.org/maven2/io/github/jukejuke/jk-tool/0.0.9/)
+
+### Optional Dependencies
+
+Core dependencies (`okhttp`, `fastjson2`, `nimbus-jose-jwt`, `lombok`) are pulled in transitively. The following features rely on `provided`-scoped libraries, so you need to add them yourself when using the corresponding modules:
+
+| Feature | Dependency |
+| --- | --- |
+| Excel import/export | `org.apache.poi:poi`, `org.apache.poi:poi-ooxml` |
+| Freemarker templates | `org.freemarker:freemarker` |
+| Mail send/receive | `javax.mail:javax.mail-api`, `com.sun.mail:javax.mail` |
+| Qiniu Cloud object storage | `com.qiniu:qiniu-java-sdk` |
+| MySQL / Database | `mysql:mysql-connector-java`, `com.zaxxer:HikariCP` |
+| DNS resolution (dnsjava) | `dnsjava:dnsjava` |
+| Logging | `org.slf4j:slf4j-api` and a logging implementation |
 
 ## Core Feature Modules
 
 ### Geocoding Service
 
 #### Amap Service
+
+> In Amap responses, `status` is a string and `"1"` indicates success.
 
 ##### Reverse Geocoding
 
@@ -50,16 +66,23 @@ Convert latitude and longitude to structured address information:
 AmapRegeoCoder amapRegeoCoder = new AmapRegeoCoder.Builder("your_api_key").build();
 
 // Execute reverse geocoding
-AmapResponse response = amapRegeoCoder.reverseGeocode(116.397428, 39.90923);
+AmapRegeoCoder.AmapResponse response = amapRegeoCoder.reverseGeocode(116.397428, 39.90923);
 
 // Parse response result
-if (response.isSuccess()) {
-    System.out.println("Address: " + response.getAddress());
-    System.out.println("Province: " + response.getProvince());
-    System.out.println("City: " + response.getCity());
-    System.out.println("District: " + response.getDistrict());
-    System.out.println("Street: " + response.getStreet());
-    System.out.println("Number: " + response.getNumber());
+if ("1".equals(response.getStatus())) {
+    AmapRegeoCoder.AmapResponse.Regeocode regeocode = response.getRegeocode();
+    System.out.println("Formatted address: " + regeocode.getFormattedAddress());
+
+    AmapRegeoCoder.AmapResponse.AddressComponent component = regeocode.getAddressComponent();
+    System.out.println("Province: " + component.getProvince());
+    System.out.println("City: " + component.getCity());
+    System.out.println("District: " + component.getDistrict());
+    System.out.println("Township: " + component.getTownship());
+
+    if (component.getStreetNumber() != null) {
+        System.out.println("Number: " + component.getStreetNumber().getNumber());
+        System.out.println("Street: " + component.getStreetNumber().getStreet());
+    }
 }
 ```
 
@@ -71,15 +94,16 @@ Convert address information to latitude and longitude:
 // Initialize geocoder
 AmapGeoCoder amapGeoCoder = new AmapGeoCoder.Builder("your_api_key").build();
 
-// Execute geocoding
-AmapGeoResponse response = amapGeoCoder.geoCode("Beijing");
+// Execute geocoding (city is optional)
+AmapGeoCoder.AmapGeoResponse response = amapGeoCoder.geoCode("Beijing", "Beijing");
 
 // Parse response result
-if (response.isSuccess() && response.getGeocodes() != null && !response.getGeocodes().isEmpty()) {
-    AmapGeoResponse.Geocode geocode = response.getGeocodes().get(0);
-    System.out.println("Longitude: " + geocode.getLocation().split(",")[0]);
-    System.out.println("Latitude: " + geocode.getLocation().split(",")[1]);
-    System.out.println("Formatted Address: " + geocode.getFormattedAddress());
+if ("1".equals(response.getStatus()) && response.getGeocodes() != null && !response.getGeocodes().isEmpty()) {
+    AmapGeoCoder.AmapGeoResponse.Geocode geocode = response.getGeocodes().get(0);
+    String[] location = geocode.getLocation().split(",");
+    System.out.println("Longitude: " + location[0]);
+    System.out.println("Latitude: " + location[1]);
+    System.out.println("Formatted address: " + geocode.getFormatted_address());
 }
 ```
 
@@ -92,57 +116,53 @@ Query district information by keyword:
 AmapDistrictQuery districtQuery = new AmapDistrictQuery.Builder("your_api_key").build();
 
 // Execute district query
-DistrictResponse response = districtQuery.query("Beijing");
+AmapDistrictQuery.DistrictResponse response = districtQuery.query("Beijing");
 
 // Parse response result
-if (response.isSuccess() && response.getDistricts() != null && !response.getDistricts().isEmpty()) {
-    for (DistrictResponse.District district : response.getDistricts()) {
-        System.out.println("District Name: " + district.getName());
-        System.out.println("District Code: " + district.getAdcode());
-        System.out.println("Center Point: " + district.getCenter());
+if ("1".equals(response.getStatus()) && response.getDistricts() != null) {
+    for (AmapDistrictQuery.DistrictResponse.District district : response.getDistricts()) {
+        System.out.println("District name: " + district.getName());
+        System.out.println("District code: " + district.getAdCode());
+        System.out.println("Center point: " + district.getCenter());
     }
 }
 ```
 
 ##### Coordinate Conversion
 
-Coordinate conversion via API:
+Coordinate conversion via the Amap API:
 
 ```java
 // Initialize coordinate converter
 AmapCoordinateConverter converter = new AmapCoordinateConverter.Builder("your_api_key").build();
 
-// Execute coordinate conversion (WGS84 to GCJ02)
-CoordinateConverterResponse response = converter.convert(116.397428, 39.90923, "wgs84", "gcj02");
+// Execute coordinate conversion (source system: GPS, MAPBAR, BAIDU or AUTONAVI)
+AmapCoordinateConverter.AmapCoordinateResponse response =
+        converter.convert("116.397428,39.90923", AmapCoordinateConverter.CoordinateSystem.GPS);
 
 // Parse response result
-if (response.isSuccess()) {
-    System.out.println("Converted Longitude: " + response.getLocations().get(0).getLongitude());
-    System.out.println("Converted Latitude: " + response.getLocations().get(0).getLatitude());
+if ("1".equals(response.getStatus())) {
+    System.out.println("Converted locations: " + response.getLocations());
 }
 ```
 
 ##### POI Search
 
-Search for points of interest by keywords, categories, regions, and other conditions:
+Supports keyword search, around search, polygon search, and ID lookup:
 
 ```java
 // Initialize POI searcher
 AmapPoiSearcher poiSearcher = new AmapPoiSearcher.Builder("your_api_key").build();
 
-// Build search parameters
-AmapPoiSearcher.SearchParams params = new AmapPoiSearcher.SearchParams();
-params.setKeywords("restaurant");
-params.setCity("Beijing");
-params.setPageSize(20);
-params.setPageNum(1);
+// Keyword search: keywords, types (may be null), region
+AmapPoiSearcher.AmapPoiResponse response = poiSearcher.searchPoi("restaurant", null, "Beijing");
 
-// Execute POI search
-AmapPoiResponse response = poiSearcher.search(params);
+// Around search: location is "longitude,latitude", radius is in meters
+// AmapPoiSearcher.AmapPoiResponse around = poiSearcher.searchAround("116.397428,39.90923", 1000, "restaurant");
 
 // Parse response result
-if (response.isSuccess() && response.getPois() != null && !response.getPois().isEmpty()) {
-    for (AmapPoiResponse.Poi poi : response.getPois()) {
+if ("1".equals(response.getStatus()) && response.getPois() != null) {
+    for (AmapPoiSearcher.AmapPoiResponse.Poi poi : response.getPois()) {
         System.out.println("Name: " + poi.getName());
         System.out.println("Address: " + poi.getAddress());
         System.out.println("Coordinates: " + poi.getLocation());
@@ -153,31 +173,30 @@ if (response.isSuccess() && response.getPois() != null && !response.getPois().is
 
 #### Tianditu Service
 
+> In Tianditu responses, `status` is a string and `"0"` indicates success.
+
 ##### Geocoding and Reverse Geocoding
 
 ```java
 // Initialize Tianditu geocoder
 TiandituGeocoder tiandituGeocoder = new TiandituGeocoder.Builder("your_api_key").build();
 
-// Execute reverse geocoding
-TiandituResponse response = tiandituGeocoder.reverseGeocode(116.397428, 39.90923);
-
-// Parse response result
-if (response.isSuccess()) {
-    System.out.println("Address: " + response.getFormattedAddress());
-    System.out.println("Province: " + response.getProvince());
-    System.out.println("City: " + response.getCity());
-    System.out.println("District: " + response.getDistrict());
+// Forward geocoding
+TiandituGeocoder.GeocodeResponse geoResponse = tiandituGeocoder.geocode("Beijing");
+if ("0".equals(geoResponse.getStatus()) && geoResponse.getLocation() != null) {
+    System.out.println("Longitude: " + geoResponse.getLocation().getLon());
+    System.out.println("Latitude: " + geoResponse.getLocation().getLat());
 }
 
-// Execute geocoding
-TiandituGeoResponse geoResponse = tiandituGeocoder.geoCode("Beijing");
-
-// Parse response result
-if (geoResponse.isSuccess() && geoResponse.getLocations() != null && !geoResponse.getLocations().isEmpty()) {
-    TiandituGeoResponse.Location location = geoResponse.getLocations().get(0);
-    System.out.println("Longitude: " + location.getLongitude());
-    System.out.println("Latitude: " + location.getLatitude());
+// Reverse geocoding
+TiandituGeocoder.TiandituResponse response = tiandituGeocoder.reverseGeocode(116.397428, 39.90923);
+if ("0".equals(response.getStatus()) && response.getResult() != null) {
+    System.out.println("Formatted address: " + response.getResult().getFormatted_address());
+    TiandituGeocoder.TiandituResponse.AddressComponent component =
+            response.getResult().getAddressComponent();
+    System.out.println("Province: " + component.getProvince());
+    System.out.println("City: " + component.getCity());
+    System.out.println("County: " + component.getCounty());
 }
 ```
 
@@ -187,22 +206,23 @@ if (geoResponse.isSuccess() && geoResponse.getLocations() != null && !geoRespons
 // Initialize administrative region query
 TiandituAdministrative administrative = new TiandituAdministrative.Builder("your_api_key").build();
 
-// Execute administrative region query
-TiandituAdministrativeResponse response = administrative.queryAdministrative("Beijing");
+// Execute query (defaults: childLevel=0, extensions=true)
+TiandituAdministrative.TiandituAdministrativeResponse response = administrative.queryAdministrative("Beijing");
 
 // Parse response result
-if (response.isSuccess() && response.getAdministratives() != null && !response.getAdministratives().isEmpty()) {
-    for (TiandituAdministrativeResponse.Administrative admin : response.getAdministratives()) {
-        System.out.println("Name: " + admin.getName());
-        System.out.println("Level: " + admin.getLevel());
-        System.out.println("Code: " + admin.getCode());
+if (response.getStatus() == 0 && response.getData() != null && response.getData().getDistrict() != null) {
+    for (TiandituAdministrative.TiandituAdministrativeResponse.District district
+            : response.getData().getDistrict()) {
+        System.out.println("Name: " + district.getName());
+        System.out.println("Level: " + district.getLevel());
+        System.out.println("Code: " + district.getGb());
     }
 }
 ```
 
-### Coordinate Conversion Utility
+### Local Coordinate Conversion Utility
 
-Local coordinate conversion, supporting conversion between WGS-84, GCJ-02, and BD-09 coordinate systems:
+Local coordinate conversion supporting WGS-84, GCJ-02, and BD-09:
 
 ```java
 // Create coordinate point
@@ -210,24 +230,110 @@ CoordinateConverter.Point wgs84Point = new CoordinateConverter.Point(116.397428,
 
 // WGS-84 to GCJ-02
 CoordinateConverter.Point gcj02Point = CoordinateConverter.wgs84ToGcj02(wgs84Point);
-System.out.println("GCJ-02 Coordinates: " + gcj02Point);
 
 // GCJ-02 to BD-09
 CoordinateConverter.Point bd09Point = CoordinateConverter.gcj02ToBd09(gcj02Point);
-System.out.println("BD-09 Coordinates: " + bd09Point);
 
 // BD-09 to GCJ-02
 CoordinateConverter.Point backToGcj02 = CoordinateConverter.bd09ToGcj02(bd09Point);
-System.out.println("Back to GCJ-02: " + backToGcj02);
 
 // GCJ-02 to WGS-84
 CoordinateConverter.Point backToWgs84 = CoordinateConverter.gcj02ToWgs84(backToGcj02);
-System.out.println("Back to WGS-84: " + backToWgs84);
+
+// Direct conversion between WGS-84 and BD-09 is also supported
+CoordinateConverter.Point bd09 = CoordinateConverter.wgs84ToBd09(wgs84Point);
+CoordinateConverter.Point wgs84 = CoordinateConverter.bd09ToWgs84(bd09);
+```
+
+### WeCom (Enterprise WeChat) API
+
+WeCom APIs live in the `io.github.jukejuke.wecom` package, are implemented with OkHttp, and target the official base URL `https://qyapi.weixin.qq.com` by default. All methods throw an `IOException` with a Chinese error message on failure.
+
+#### Get access_token
+
+```java
+WeComAccessTokenApi accessTokenApi = new WeComAccessTokenApi();
+WeComAccessTokenApi.AccessTokenResponse tokenResponse =
+        accessTokenApi.getAccessToken("your_corp_id", "your_corp_secret");
+
+if (tokenResponse.getErrcode() == null || tokenResponse.getErrcode() == 0) {
+    String accessToken = tokenResponse.getAccessToken();
+    System.out.println("access_token: " + accessToken + ", expires in: " + tokenResponse.getExpiresIn() + "s");
+}
+```
+
+#### List Customer Service Accounts
+
+```java
+WeComKfAccountApi accountApi = new WeComKfAccountApi();
+WeComKfAccountApi.AccountListResponse accountResponse = accountApi.listAccounts(accessToken, 0, 100);
+
+if (accountResponse.getAccountList() != null) {
+    for (WeComKfAccountApi.Account account : accountResponse.getAccountList()) {
+        System.out.println("Open KF ID: " + account.getOpenKfid() + ", name: " + account.getName());
+    }
+}
+```
+
+#### Sync Customer Service Messages
+
+```java
+WeComKfMessageApi messageApi = new WeComKfMessageApi();
+
+// Default: fetch 1000 messages, voice format Amr
+WeComKfMessageApi.SyncMsgResponse syncResponse = messageApi.syncMessages(accessToken, openKfid);
+
+if (syncResponse.getMsgList() != null) {
+    for (WeComKfMessageApi.Message message : syncResponse.getMsgList()) {
+        System.out.println("Message ID: " + message.getMsgid()
+                + ", type: " + message.getMsgType()
+                + ", external user: " + message.getExternalUserid());
+        if ("text".equals(message.getMsgType()) && message.getText() != null) {
+            System.out.println("Content: " + message.getText().getContent());
+        }
+    }
+}
+
+// Continue with cursor: cursor, token, limit (1~1000), voiceFormat (0-Amr, 1-Silk)
+// messageApi.syncMessages(accessToken, openKfid, syncResponse.getNextCursor(), null, 1000, 0);
+```
+
+#### Send Customer Service Message
+
+```java
+WeComKfMessageApi messageApi = new WeComKfMessageApi();
+
+WeComKfMessageApi.SendMsgRequest request = new WeComKfMessageApi.SendMsgRequest();
+request.setTouser(externalUserid);
+request.setOpenKfid(openKfid);
+request.setMsgType("text");
+
+WeComKfMessageApi.SendText text = new WeComKfMessageApi.SendText();
+text.setContent("Hello, how can I help you?");
+request.setText(text);
+
+WeComKfMessageApi.SendMsgResponse sendResponse = messageApi.sendMessage(accessToken, request);
+System.out.println("errcode: " + sendResponse.getErrcode() + ", msgid: " + sendResponse.getMsgid());
+```
+
+Supported message types are `text`, `image`, `voice`, `video`, `file`, `link`, `miniprogram`, `msgmenu`, `location`, and `ca_link`, corresponding to `SendText`, `SendImage`, `SendVoice`, `SendVideo`, `SendFile`, `SendLink`, `SendMiniprogram`, `SendMsgMenu`, `SendLocation`, and `SendCaLink`.
+
+#### Get Service State
+
+```java
+WeComKfServiceStateApi stateApi = new WeComKfServiceStateApi();
+WeComKfServiceStateApi.ServiceStateResponse stateResponse =
+        stateApi.getServiceState(accessToken, openKfid, externalUserid);
+
+System.out.println("Service state: " + stateResponse.getServiceState()
+        + ", servicer: " + stateResponse.getServicerUserid());
 ```
 
 ### General Utilities
 
 #### Excel Utility
+
+> Add POI dependencies (`poi`, `poi-ooxml`) yourself.
 
 ##### Basic Export
 
@@ -237,7 +343,7 @@ List<User> userList = new ArrayList<>();
 userList.add(new User(1, "Zhang San", 25, "zhangsan@example.com"));
 userList.add(new User(2, "Li Si", 30, "lisi@example.com"));
 
-// Define headers
+// Define headers: field name -> column title
 Map<String, String> headers = new HashMap<>();
 headers.put("id", "ID");
 headers.put("name", "Name");
@@ -247,7 +353,6 @@ headers.put("email", "Email");
 // Export Excel
 try (FileOutputStream fos = new FileOutputStream("users.xlsx")) {
     ExcelUtils.export(userList, headers, "User List", fos);
-    System.out.println("Excel exported successfully");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -261,32 +366,25 @@ First, use the `@ExcelColumn` annotation on your entity class:
 public class User {
     @ExcelColumn(name = "ID", order = 1, width = 10)
     private Integer id;
-    
+
     @ExcelColumn(name = "Name", order = 2, width = 20)
     private String name;
-    
+
     @ExcelColumn(name = "Age", order = 3, width = 10, alignment = ExcelAlignment.CENTER)
     private Integer age;
-    
+
     @ExcelColumn(name = "Email", order = 4, width = 30)
     private String email;
-    
+
     // Constructor, getters and setters
 }
 ```
 
-Then, export using annotations:
+Then export using annotations:
 
 ```java
-// Prepare data
-List<User> userList = new ArrayList<>();
-userList.add(new User(1, "Zhang San", 25, "zhangsan@example.com"));
-userList.add(new User(2, "Li Si", 30, "lisi@example.com"));
-
-// Export Excel
 try (FileOutputStream fos = new FileOutputStream("users_annotation.xlsx")) {
     ExcelUtils.exportWithAnnotation(userList, "User List", fos);
-    System.out.println("Excel exported successfully");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -294,30 +392,21 @@ try (FileOutputStream fos = new FileOutputStream("users_annotation.xlsx")) {
 
 ##### Streaming Export
 
-Suitable for processing large datasets to avoid memory overflow:
+Suitable for large datasets to avoid memory overflow:
 
 ```java
-// Prepare large dataset
-List<User> userList = new ArrayList<>();
-for (int i = 1; i <= 10000; i++) {
-    userList.add(new User(i, "User" + i, 20 + i % 30, "user" + i + "@example.com"));
-}
-
-// Streaming export Excel
 try (FileOutputStream fos = new FileOutputStream("users_streaming.xlsx")) {
     ExcelUtils.exportWithAnnotationStreaming(userList, "User List", fos);
-    System.out.println("Excel streaming export successful");
 } catch (Exception e) {
     e.printStackTrace();
 }
 ```
 
-##### Streaming Data Acquisition Export
+##### Supplier-Based Streaming Export
 
-Stream data acquisition and export via Supplier interface:
+Fetch rows one by one through a `Supplier`; returning `null` ends the stream:
 
 ```java
-// Simulate data supplier
 AtomicInteger counter = new AtomicInteger(0);
 Supplier<User> dataSupplier = () -> {
     int id = counter.incrementAndGet();
@@ -327,25 +416,19 @@ Supplier<User> dataSupplier = () -> {
     return new User(id, "User" + id, 20 + id % 30, "user" + id + "@example.com");
 };
 
-// Streaming data acquisition export
 try (FileOutputStream fos = new FileOutputStream("users_supplier.xlsx")) {
     ExcelUtils.exportWithStream(fos, dataSupplier);
-    System.out.println("Excel streaming data acquisition export successful");
 } catch (Exception e) {
     e.printStackTrace();
 }
 ```
 
-##### Import Function
+##### Import
 
 ```java
-// Import Excel
 try (FileInputStream fis = new FileInputStream("users.xlsx")) {
     List<User> userList = ExcelUtils.importFromExcel(fis, User.class);
-    System.out.println("Excel imported successfully, total " + userList.size() + " records");
-    for (User user : userList) {
-        System.out.println(user);
-    }
+    System.out.println("Imported " + userList.size() + " records");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -353,20 +436,15 @@ try (FileInputStream fis = new FileInputStream("users.xlsx")) {
 
 ##### Streaming Import
 
-Process Excel data via Consumer interface:
+Process rows one by one through a `Consumer`:
 
 ```java
-// Define data consumer
 List<User> importedUsers = new ArrayList<>();
-Consumer<User> consumer = user -> {
-    importedUsers.add(user);
-    System.out.println("Processing user: " + user);
-};
+Consumer<User> consumer = user -> importedUsers.add(user);
 
-// Streaming import Excel
 try (FileInputStream fis = new FileInputStream("users.xlsx")) {
     ExcelUtils.importWithStream(fis, User.class, consumer);
-    System.out.println("Excel streaming import successful, total " + importedUsers.size() + " records processed");
+    System.out.println("Processed " + importedUsers.size() + " records");
 } catch (Exception e) {
     e.printStackTrace();
 }
@@ -374,200 +452,177 @@ try (FileInputStream fis = new FileInputStream("users.xlsx")) {
 
 #### HTTP Utility
 
-##### GET Request
-
 ```java
-// Send GET request (no parameters)
+// GET request (no parameters)
 String response = HttpUtil.get("https://api.example.com/users");
-System.out.println("Response content: " + response);
 
-// Send GET request (with parameters)
+// GET request (with parameters)
 Map<String, Object> params = new HashMap<>();
 params.put("page", 1);
 params.put("size", 10);
 String responseWithParams = HttpUtil.get("https://api.example.com/users", params);
-System.out.println("Response with parameters: " + responseWithParams);
 
-// Send GET request (with parameters, custom charset)
+// GET request (with parameters and custom response charset)
 String responseWithCharset = HttpUtil.get("https://api.example.com/users", params, "GBK");
-System.out.println("Response with custom charset: " + responseWithCharset);
-```
 
-##### POST Request
-
-```java
-// Send POST request (with parameters)
+// POST form request
 Map<String, Object> postParams = new HashMap<>();
 postParams.put("name", "Zhang San");
 postParams.put("age", 25);
 String postResponse = HttpUtil.post("https://api.example.com/users", postParams);
-System.out.println("POST response content: " + postResponse);
-```
 
-##### POST JSON Request
-
-```java
-// Send POST JSON request
+// POST JSON request
 String json = "{\"name\": \"Zhang San\", \"age\": 25}";
 String jsonResponse = HttpUtil.postJson("https://api.example.com/users", json);
-System.out.println("POST JSON response content: " + jsonResponse);
 ```
 
 #### String Utility
 
 ```java
-// String null check
-String str = "test";
-boolean isEmpty = StringUtils.isEmpty(str);
-boolean isBlank = StringUtils.isBlank(str);
+// Null / blank checks
+boolean empty = StringUtils.isEmpty("test");
+boolean blank = StringUtils.isBlank("test");
 
-// String split
+// Split and join
 String[] parts = StringUtils.split("a,b,c", ",");
-
-// String join
 String joined = StringUtils.join(Arrays.asList("a", "b", "c"), ",");
 
-// String replace
+// Replace and remove whitespace
 String replaced = StringUtils.replace("Hello World", "World", "Java");
+String noSpace = StringUtils.removeWhitespace("a b c");
 
-// String format
-String formatted = StringUtils.format("Hello, {}!", "World");
+// Type checks and conversions
+boolean numeric = StringUtils.isNumeric("12345");
+boolean number = StringUtils.isNumber("12.34");
+String capitalized = StringUtils.capitalize("hello");
+
+// Convert between strings and lists
+List<String> list = StringUtils.splitToList("a,b,c", ",");
+List<Integer> intList = StringUtils.stringToIntegerList("1,2,3", ",");
+String text = StringUtils.listToString(list, ",");
 ```
 
 #### Date and Time Utility
 
+`DateUtils` works with `LocalDate` / `LocalDateTime`, while `DateUtil` works with `java.util.Date`:
+
 ```java
-// Get current time
-Date now = DateUtils.now();
+// LocalDateTime / LocalDate
+LocalDateTime now = DateUtils.now();
+String formatted = DateUtils.format(now, DateUtils.FORMAT_DATETIME);
+LocalDate today = DateUtils.today();
+LocalDate nextDay = DateUtils.addDays(today, 1);
+long days = DateUtils.daysBetween(today, nextDay);
+LocalDateTime endOfDay = DateUtils.endOfDay(today);
 
-// Date formatting
-String formattedDate = DateUtils.format(now, "yyyy-MM-dd HH:mm:ss");
+// java.util.Date
+Date nowDate = new Date();
+String dateText = DateUtil.format(nowDate, DateUtil.FORMAT_DATETIME);
+Date parsed = DateUtil.parse("2023-01-01 12:00:00", DateUtil.FORMAT_DATETIME);
+Date nextDayDate = DateUtil.addDays(nowDate, 1);
+Date lastMonthDate = DateUtil.addMonths(nowDate, -1);
+long diffDays = DateUtil.daysBetween(nowDate, nextDayDate);
 
-// String to date
-Date date = DateUtils.parse("2023-01-01 12:00:00", "yyyy-MM-dd HH:mm:ss");
-
-// Date calculation
-Date nextDay = DateUtils.addDays(now, 1);
-Date lastMonth = DateUtils.addMonths(now, -1);
-
-// Calculate time difference
-long days = DateUtils.diffDays(now, nextDay);
-
-// Get internet standard time
+// Internet standard time
 Date internetTime = InternetTimeUtils.getInternetTime();
+String internetText = InternetTimeUtils.getFormattedInternetTime("yyyy-MM-dd HH:mm:ss");
 ```
 
 #### File Utility
 
 ```java
-// File operations
-File file = new File("test.txt");
-FileUtils.write(file, "Hello World");
-String content = FileUtils.read(file);
+// Directories and file I/O
+FileUtils.mkdirs("D:/test");
+FileUtils.writeFile("D:/test/test.txt", "Hello World");
+String content = FileUtils.readFile("D:/test/test.txt");
+boolean exists = FileUtils.exists("D:/test/test.txt");
 
-// Directory operations
-File dir = new File("test");
-FileUtils.mkdirs(dir);
-List<File> files = FileUtils.listFiles(dir);
+// List files (second argument: recursive)
+List<String> files = FileUtils.listFiles("D:/test", true);
 
-// Download file
-String url = "https://example.com/file.zip";
-String savePath = "D:/downloads/file.zip";
-DownloadUtil.download(url, savePath);
+// Download a file to a directory; returns the saved path (or null on failure)
+String savePath = DownloadUtil.download("https://example.com/file.zip", "D:/downloads");
+
+// Download directly as a byte array
+byte[] data = SimpleDownloadUtil.downloadAsByteArray("https://example.com/file.zip");
 ```
 
 #### Annotation Utility
 
-Provides annotation-related utilities for parsing and applying annotations:
-
 ```java
-// Scan all classes in specified package
-Set<Class<?>> classes = AnnotationUtils.scanPackages("com.example");
-System.out.println("Number of classes scanned: " + classes.size());
+// Get an annotation on a class
+MyAnnotation annotation = AnnotationUtils.getClassAnnotation(MyClass.class, MyAnnotation.class);
 
-// Get specified annotation on class
-MyAnnotation annotation = AnnotationUtils.getAnnotation(MyClass.class, MyAnnotation.class);
-if (annotation != null) {
-    System.out.println("Annotation value: " + annotation.value());
-}
-
-// Get specified annotation on method
+// Get an annotation on a method
 Method method = MyClass.class.getMethod("method");
-MyAnnotation methodAnnotation = AnnotationUtils.getAnnotation(method, MyAnnotation.class);
-if (methodAnnotation != null) {
-    System.out.println("Method annotation value: " + methodAnnotation.value());
-}
+MyAnnotation methodAnnotation = AnnotationUtils.getMethodAnnotation(method, MyAnnotation.class);
+
+// Get an annotation on a field
+Field field = MyClass.class.getDeclaredField("name");
+MyAnnotation fieldAnnotation = AnnotationUtils.getFieldAnnotation(field, MyAnnotation.class);
+
+// Batch lookup of annotated methods / fields
+List<Method> methods = AnnotationUtils.getMethodsWithAnnotation(MyClass.class, MyAnnotation.class);
+List<Field> fields = AnnotationUtils.getFieldsWithAnnotation(MyClass.class, MyAnnotation.class);
 ```
 
 #### Bean Conversion Utility
 
-Provides conversion functionality between objects, supporting property mapping between different types of objects:
+`BeanConvertUtils` converts between Entity / DTO / VO, while `BeanUtils` converts between beans and maps:
 
 ```java
-// Create source object
-SourceBean source = new SourceBean();
-source.setId(1);
-source.setName("Zhang San");
-source.setAge(25);
-
-// Convert to target object
-TargetBean target = BeanConverter.convert(source, TargetBean.class);
-System.out.println("Converted object: " + target);
-
-// Conversion with mapping rules
-Map<String, String> mapping = new HashMap<>();
-mapping.put("name", "userName"); // Source property name -> Target property name
-TargetBean mappedTarget = BeanConverter.convert(source, TargetBean.class, mapping);
-System.out.println("Conversion result with mapping: " + mappedTarget);
+// Entity -> VO
+TargetBean target = BeanConvertUtils.entityToVO(source, TargetBean.class);
 
 // Batch conversion
-List<SourceBean> sourceList = new ArrayList<>();
-sourceList.add(source);
-List<TargetBean> targetList = BeanConverter.convertList(sourceList, TargetBean.class);
-System.out.println("Number of batch conversion results: " + targetList.size());
+List<TargetBean> targetList = BeanConvertUtils.entityListToVOList(sourceList, TargetBean.class);
+
+// Other directions: voToEntity, dtoToEntity, entityToDTO, dtoToVO, voToDTO and their List versions
+
+// Bean <-> Map
+Map<String, Object> map = BeanUtils.beanToMap(source);
+TargetBean bean = BeanUtils.mapToBean(map, TargetBean.class);
+
+// Copy properties by name
+TargetBean copied = BeanUtils.copyBean(source, TargetBean.class);
 ```
 
 #### Configuration File Processing
 
-Provides configuration file reading and parsing functionality, supporting formats such as Properties, YAML, and JSON:
+`PropertiesUtils` loads, saves, and reads typed values from Properties:
 
 ```java
-// Read Properties configuration file
-Properties props = ConfigUtils.readProperties("config.properties");
-String value = props.getProperty("key");
-System.out.println("Properties configuration value: " + value);
+// Load from classpath
+Properties props = PropertiesUtils.loadFromClassPath("config.properties");
 
-// Read YAML configuration file
-Map<String, Object> yamlConfig = ConfigUtils.readYaml("config.yaml");
-String yamlValue = (String) yamlConfig.get("key");
-System.out.println("YAML configuration value: " + yamlValue);
+// Load from file system
+Properties fileProps = PropertiesUtils.loadFromFileSystem("D:/config.properties");
 
-// Read JSON configuration file
-Map<String, Object> jsonConfig = ConfigUtils.readJson("config.json");
-String jsonValue = (String) jsonConfig.get("key");
-System.out.println("JSON configuration value: " + jsonValue);
+// Read typed values
+String value = PropertiesUtils.getString(props, "key");
+Integer port = PropertiesUtils.getInteger(props, "port", 8080);
+Long timeout = PropertiesUtils.getLong(props, "timeout", 30000L);
+Boolean enabled = PropertiesUtils.getBoolean(props, "enabled", false);
+Double rate = PropertiesUtils.getDouble(props, "rate", 0.5);
 
-// Map configuration to object
-AppConfig appConfig = ConfigUtils.mapToObject(yamlConfig, AppConfig.class);
-System.out.println("Configuration object: " + appConfig);
+// Save
+PropertiesUtils.saveToFileSystem(props, "D:/config.properties");
 ```
 
 #### Freemarker Template
 
-Provides Freemarker template rendering functionality for generating dynamic content:
+> Add `org.freemarker:freemarker` yourself.
 
 ```java
 // Get default configuration
 Configuration defaultConfig = FreemarkerUtils.getDefaultConfiguration();
-System.out.println("Default encoding: " + defaultConfig.getDefaultEncoding());
 
 // Create custom configuration
 Properties properties = new Properties();
 properties.setProperty("template_update_delay", "1000");
-properties.setProperty("default_encoding", "UTF-8");
 Configuration customConfig = FreemarkerUtils.createConfiguration(properties);
 
-// Create template data
+// Template data
 Map<String, Object> data = new HashMap<>();
 data.put("name", "Zhang San");
 data.put("age", 30);
@@ -576,471 +631,667 @@ data.put("city", "Beijing");
 // Render string template
 String templateContent = "Hello, ${name}! You are ${age} years old and from ${city}.";
 String result = FreemarkerUtils.renderTemplate(templateContent, data);
-System.out.println("String template rendering result: " + result);
 
 // Render string template with custom configuration
 String customResult = FreemarkerUtils.renderTemplate(templateContent, data, customConfig);
-System.out.println("Custom configuration rendering result: " + customResult);
 
 // Render file template
-String templatePath = "path/to/template.ftl";
+String templatePath = "D:/templates/welcome.ftl";
 String fileResult = FreemarkerUtils.renderFileTemplate(templatePath, data);
-System.out.println("File template rendering result: " + fileResult);
-
-// Render file template with custom configuration
 String customFileResult = FreemarkerUtils.renderFileTemplate(templatePath, data, customConfig);
-System.out.println("Custom configuration file template rendering result: " + customFileResult);
 
 // Render string template to file
-String outputPath = "path/to/output.txt";
-FreemarkerUtils.renderTemplateToFile(templateContent, data, outputPath);
-System.out.println("String template rendered to file successfully");
+FreemarkerUtils.renderTemplateToFile(templateContent, data, "D:/output.txt");
 
 // Render file template to file
-FreemarkerUtils.renderFileTemplateToFile(templatePath, data, outputPath);
-System.out.println("File template rendered to file successfully");
+FreemarkerUtils.renderFileTemplateToFile(templatePath, data, "D:/output.txt");
 
 // Render file template to output stream
 ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 FreemarkerUtils.renderFileTemplateToStream(templatePath, data, outputStream);
 String streamResult = outputStream.toString(FreemarkerUtils.DEFAULT_ENCODING);
-System.out.println("File template rendered to output stream result: " + streamResult);
 ```
 
 #### ID Generation
 
-Provides various ID generation strategies, including UUID, Snowflake algorithm, timestamp, etc.:
+`IdGenerator` provides UUID, Snowflake, timestamp, increment, and random IDs; `DateIdTool` provides date-based trend-incrementing IDs:
 
 ```java
-// Generate UUID
-String uuid = IdGenerator.uuid();
-System.out.println("UUID: " + uuid);
+// UUID (with hyphens)
+String uuid = IdGenerator.generateUUID();
 
-// Generate simplified UUID (without hyphens)
-String simpleUuid = IdGenerator.simpleUuid();
-System.out.println("Simplified UUID: " + simpleUuid);
+// UUID (without hyphens)
+String simpleUuid = IdGenerator.generateUUIDWithoutDash();
 
-// Generate ID using Snowflake algorithm
-long snowflakeId = IdGenerator.snowflake();
-System.out.println("Snowflake ID: " + snowflakeId);
+// Snowflake ID
+long snowflakeId = IdGenerator.getInstance().generateSnowflakeId();
 
-// Generate timestamp-based ID
-String timestampId = IdGenerator.timestamp();
-System.out.println("Timestamp ID: " + timestampId);
+// Timestamp ID (milliseconds / seconds)
+long timestampId = IdGenerator.generateTimestampId();
+long timestampSecondId = IdGenerator.generateTimestampSecondId();
 
-// Generate prefixed ID
-String prefixedId = IdGenerator.prefixed("USER");
-System.out.println("Prefixed ID: " + prefixedId);
+// Increment ID
+long incrementId = IdGenerator.generateIncrementId();
+String prefixedId = IdGenerator.generateIncrementIdWithPrefix("USER_");
+
+// Random ID of the specified length
+String randomId = IdGenerator.generateRandomId(16);
+
+// Date trend ID: yyyyMMdd + 8-digit incrementing number
+String dateId = DateIdTool.generateId();
+
+// With business type prefix: businessType + yyyyMMdd + 8-digit incrementing number
+String orderId = DateIdTool.generateIdWithBusinessType("ORDER");
 ```
 
 #### JWT Token
 
-Provides JWT (JSON Web Token) generation and parsing functionality:
+> The secret must be at least 256 bits (32 bytes), otherwise constructing `JwtUtils` throws `JOSEException`.
 
 ```java
-// Generate JWT token
-String secretKey = "your_secret_key";
+String secretKey = "your_256_bit_secret_key_at_least_32_bytes";
+JwtUtils jwtUtils = new JwtUtils(secretKey);
+
+// Create a JWT token (valid for 1 hour)
 Map<String, Object> claims = new HashMap<>();
-claims.put("userId", 123);
 claims.put("username", "Zhang San");
 claims.put("roles", Arrays.asList("admin", "user"));
 
-String token = JwtUtils.generateToken(claims, secretKey, 3600); // 1 hour validity
-System.out.println("Generated JWT token: " + token);
+Date expiration = DateUtil.addHours(new Date(), 1);
+String token = jwtUtils.createToken("123", claims, expiration);
 
-// Parse JWT token
-Map<String, Object> parsedClaims = JwtUtils.parseToken(token, secretKey);
-System.out.println("Parsed user ID: " + parsedClaims.get("userId"));
-System.out.println("Parsed username: " + parsedClaims.get("username"));
+// Validate the token (signature and expiration)
+boolean valid = jwtUtils.validateToken(token);
 
-// Validate JWT token
-boolean valid = JwtUtils.validateToken(token, secretKey);
-System.out.println("Is token valid: " + valid);
+// Read a custom claim
+Object username = jwtUtils.getClaim(token, "username");
 
-// Get token expiration time
-Date expiration = JwtUtils.getExpiration(token, secretKey);
-System.out.println("Token expiration time: " + expiration);
+// Get expiration time
+Date expirationTime = jwtUtils.getExpirationTime(token);
 ```
 
 #### Logging Utility
 
-Provides logging-related utilities to simplify logging usage:
+`LogUtil` provides static logging helpers; using Lombok's `@Slf4j` is recommended for business code:
 
 ```java
-// Get logger
-Logger logger = LogUtils.getLogger(MyClass.class);
+// Using LogUtil
+LogUtil.debug("Debug information");
+LogUtil.info("Information log");
+LogUtil.warn("Warning log");
+LogUtil.error("Error log");
+LogUtil.error("Operation failed", exception);
 
-// Log different levels
-logger.debug("Debug information");
-logger.info("Information log");
-logger.warn("Warning log");
-logger.error("Error log");
-
-// Log with parameters
-logger.info("User {} logged in successfully, IP address: {}", "Zhang San", "192.168.1.1");
-
-// Log exception
-try {
-    // Business logic
-} catch (Exception e) {
-    logger.error("Operation failed", e);
-}
-
-// Use @Slf4j annotation (recommended)
-// After adding @Slf4j annotation to the class, you can directly use the log variable
-// log.info("Logging with @Slf4j annotation");
+// Recommended: annotate the class with @Slf4j and use the log variable
+// log.info("User {} logged in successfully, IP address: {}", "Zhang San", "192.168.1.1");
 ```
 
 #### Email Utility
 
-Provides email sending functionality, supporting simple emails, HTML emails, and emails with attachments:
+> Add JavaMail dependencies (`javax.mail-api`, `com.sun.mail:javax.mail`) yourself.
+
+##### Sending Email
 
 ```java
-// Initialize email configuration
-MailConfig config = new MailConfig();
-config.setHost("smtp.example.com");
-config.setPort(587);
-config.setUsername("your_email@example.com");
-config.setPassword("your_password");
-config.setFrom("your_email@example.com");
+String host = "smtp.example.com";
+int port = 587;
+String username = "your_email@example.com";
+String password = "your_password";
+String from = "your_email@example.com";
+String to = "recipient@example.com";
 
-// Create email sender
-MailSender sender = new MailSender(config);
-
-// Send simple email
-MailMessage message = new MailMessage();
-message.setTo(Arrays.asList("recipient@example.com"));
-message.setSubject("Test Email");
-message.setText("This is a test email");
-sender.send(message);
-System.out.println("Simple email sent successfully");
+// Send plain text email (the last argument enables SSL)
+boolean sent = MailUtils.sendTextMail(host, port, username, password, from, to,
+        "Test Email", "This is a test email", true);
 
 // Send HTML email
-MailMessage htmlMessage = new MailMessage();
-htmlMessage.setTo(Arrays.asList("recipient@example.com"));
-htmlMessage.setSubject("HTML Test Email");
-htmlMessage.setHtml("<h1>Test Email</h1><p>This is an HTML format test email</p>");
-sender.send(htmlMessage);
-System.out.println("HTML email sent successfully");
+boolean htmlSent = MailUtils.sendHtmlMail(host, port, username, password, from, to,
+        "HTML Test Email", "<h1>Test Email</h1><p>This is an HTML format test email</p>", true);
 
-// Send email with attachment
-MailMessage attachmentMessage = new MailMessage();
-attachmentMessage.setTo(Arrays.asList("recipient@example.com"));
-attachmentMessage.setSubject("Test Email with Attachment");
-attachmentMessage.setText("This is a test email with an attachment");
-attachmentMessage.addAttachment("test.txt", new File("test.txt"));
-sender.send(attachmentMessage);
-System.out.println("Email with attachment sent successfully");
+// Send email with attachments
+boolean attachmentSent = MailUtils.sendMailWithAttachments(host, port, username, password, from, to,
+        "Test Email with Attachment", "This is a test email with an attachment",
+        new File[]{new File("test.txt")}, true, false);
+```
+
+##### Reading and Searching Email
+
+```java
+// Connect to the mail server (POP3 or IMAP)
+Store store = MailReaderUtils.connect(MailReaderUtils.ProtocolType.IMAP,
+        "imap.example.com", 993, "your_email@example.com", "your_password", true);
+
+// Open the folder and read the latest 10 emails
+Folder folder = MailReaderUtils.getFolder(store, "INBOX");
+List<MailReaderUtils.MailInfo> mails = MailReaderUtils.getMailList(folder, 10);
+for (MailReaderUtils.MailInfo mail : mails) {
+    System.out.println(mail.getSubject() + " - " + mail.getFrom() + " - " + mail.getSentDate());
+}
+
+// Read mail detail (body and attachments)
+Message[] messages = folder.getMessages();
+MailReaderUtils.MailDetail detail = MailReaderUtils.getMailDetail(messages[messages.length - 1]);
+System.out.println("Text body: " + detail.getTextContent());
+if (detail.getAttachments() != null && !detail.getAttachments().isEmpty()) {
+    File saved = MailReaderUtils.downloadAttachment(detail.getAttachments().get(0), "D:/mail");
+}
+
+// Search emails (by subject keyword)
+List<MailReaderUtils.MailInfo> searched = MailReaderUtils.searchMails(folder,
+        new SubjectTerm("notice"), 10);
+
+// Close the connection
+MailReaderUtils.closeConnection(folder, store);
+```
+
+##### Deleting Email
+
+```java
+Store store = MailReaderUtils.connect(MailReaderUtils.ProtocolType.IMAP,
+        "imap.example.com", 993, "your_email@example.com", "your_password", true);
+
+Folder folder = MailDeleterUtils.openFolderForWrite(store, "INBOX");
+
+// Delete by index, range, search term, or all
+boolean deleted = MailDeleterUtils.deleteMessageByIndex(folder, 0);
+int count = MailDeleterUtils.deleteMessagesBySearchTerm(folder, new SubjectTerm("advertisement"));
+// int all = MailDeleterUtils.deleteAllMessages(folder);
+
+// Close the folder and commit deletions (expunge=true)
+MailDeleterUtils.closeFolder(folder, true);
 ```
 
 #### URL Processing
 
-Provides URL-related utilities for URL parsing, construction, and processing:
+`UrlUtils` provides URL encoding and decoding:
 
 ```java
-// URL encode
-String original = "https://example.com/path?name=Zhang San&age=25";
-String encoded = UrlUtils.encode(original);
-System.out.println("Encoded URL: " + encoded);
-
-// URL decode
+// Encode / decode (UTF-8 by default)
+String encoded = UrlUtils.encode("https://example.com/path?name=Zhang San&age=25");
 String decoded = UrlUtils.decode(encoded);
-System.out.println("Decoded URL: " + decoded);
 
-// Build URL
-UrlBuilder builder = new UrlBuilder("https://example.com");
-builder.addPath("api")
-       .addPath("users")
-       .addParam("page", "1")
-       .addParam("size", "10");
-String builtUrl = builder.build();
-System.out.println("Built URL: " + builtUrl);
-
-// Parse URL
-UrlParser parser = new UrlParser("https://example.com/api/users?page=1&size=10");
-System.out.println("Scheme: " + parser.getScheme());
-System.out.println("Host: " + parser.getHost());
-System.out.println("Path: " + parser.getPath());
-System.out.println("Page parameter: " + parser.getParam("page"));
-
-// Get file extension from URL
-String extension = UrlUtils.getFileExtension("https://example.com/image.jpg");
-System.out.println("File extension: " + extension);
+// With a custom charset
+String gbkEncoded = UrlUtils.encode("Zhang San", "GBK");
+String gbkDecoded = UrlUtils.decode(gbkEncoded, "GBK");
 ```
 
 ### Qiniu Cloud Object Storage Utility
 
+> Add `com.qiniu:qiniu-java-sdk` yourself.
+
 #### Initialize Configuration
 
 ```java
-// Initialize Qiniu Cloud configuration
 QiniuConfig config = new QiniuConfig();
 config.setAccessKey("your_access_key");
 config.setSecretKey("your_secret_key");
 config.setBucket("your_bucket");
-config.setDomain("your_domain");
-config.setZone(QiniuConfig.Zone.HUADONG); // Set storage zone
+config.setDomain("https://your_domain");
+config.setRegion("z0"); // z0-East China, z1-North China, z2-South China, na0-North America, as0-Asia Pacific (default East China)
+config.setUploadTimeout(30000); // Upload timeout in milliseconds
+config.setDownloadExpire(3600); // Private download URL expiration in seconds
 
-// Initialize Qiniu Cloud utility
 QiniuUtils qiniuUtils = new QiniuUtils(config);
 ```
 
 #### File Upload
 
 ```java
-// Upload from local file
-String localFilePath = "D:/upload/test.jpg";
-String key = "test.jpg";
-String url = qiniuUtils.upload(localFilePath, key);
-System.out.println("Upload successful, access URL: " + url);
+// Upload from a local file, returns DefaultPutRet
+DefaultPutRet putRet = qiniuUtils.uploadFile("D:/upload/test.jpg", "test.jpg");
+System.out.println("Uploaded key: " + putRet.key + ", URL: " + qiniuUtils.getPublicUrl(putRet.key));
 
-// Upload from byte array
+// Upload from a byte array
 byte[] data = "Hello Qiniu".getBytes();
-String byteKey = "hello.txt";
-String byteUrl = qiniuUtils.upload(data, byteKey);
-System.out.println("Byte array upload successful, access URL: " + byteUrl);
+DefaultPutRet byteRet = qiniuUtils.uploadBytes(data, "hello.txt");
 
-// Upload from input stream
+// Upload from an input stream (file size is required)
 try (InputStream inputStream = new FileInputStream("D:/upload/test.jpg")) {
-    String streamKey = "stream.jpg";
-    String streamUrl = qiniuUtils.upload(inputStream, streamKey);
-    System.out.println("Input stream upload successful, access URL: " + streamUrl);
-} catch (Exception e) {
-    e.printStackTrace();
+    DefaultPutRet streamRet = qiniuUtils.uploadStream(inputStream, "stream.jpg", new File("D:/upload/test.jpg").length());
 }
 ```
 
-#### File Download
+#### Access URLs
 
 ```java
-// Download file
-String key = "test.jpg";
-String savePath = "D:/downloads/test.jpg";
-qiniuUtils.download(key, savePath);
-System.out.println("File download successful");
+// Public URL
+String publicUrl = qiniuUtils.getPublicUrl("test.jpg");
+
+// Private URL (signed, uses downloadExpire by default)
+String privateUrl = qiniuUtils.getPrivateUrl("test.jpg");
+
+// Private URL with a custom expiration (seconds)
+String customPrivateUrl = qiniuUtils.getPrivateUrl("test.jpg", 600);
+
+// Upload tokens
+String uploadToken = qiniuUtils.generateUploadToken();
+String expiringToken = qiniuUtils.generateUploadToken(3600);
 ```
 
-#### File Delete
+#### File Management
 
 ```java
 // Delete file
-String key = "test.jpg";
-boolean success = qiniuUtils.delete(key);
-System.out.println("File deletion " + (success ? "successful" : "failed"));
-```
+boolean deleted = qiniuUtils.deleteFile("test.jpg");
 
-#### File Rename
+// Rename (move within the same bucket)
+boolean renamed = qiniuUtils.renameFile("test.jpg", "new_test.jpg");
 
-```java
-// Rename file
-String oldKey = "test.jpg";
-String newKey = "new_test.jpg";
-boolean success = qiniuUtils.rename(oldKey, newKey);
-System.out.println("File rename " + (success ? "successful" : "failed"));
+// Copy file
+boolean copied = qiniuUtils.copyFile("test.jpg", "copy_test.jpg");
+
+// Move / copy to another bucket
+boolean moved = qiniuUtils.moveFile("test.jpg", "target_bucket", "test.jpg");
+boolean copiedToBucket = qiniuUtils.copyFile("test.jpg", "target_bucket", "test.jpg");
 ```
 
 ### Encryption and Decryption Utilities
 
 #### AES Encryption and Decryption
 
+> GCM mode (`encrypt` / `decrypt`) is recommended; it uses a random IV and provides integrity protection.
+
 ```java
-// Generate key
-String key = AESUtil.generateKey();
-System.out.println("Generated key: " + key);
+// Generate a default 256-bit key
+SecretKey key = AESUtil.generateKey();
 
-// Encrypt
-String plaintext = "Hello AES";
-String ciphertext = AESUtil.encrypt(plaintext, key);
-System.out.println("Encrypted: " + ciphertext);
+// Encrypt / decrypt (GCM mode, Base64 ciphertext including IV)
+String ciphertext = AESUtil.encrypt("Hello AES", key);
+String plaintext = AESUtil.decrypt(ciphertext, key);
 
-// Decrypt
-String decrypted = AESUtil.decrypt(ciphertext, key);
-System.out.println("Decrypted: " + decrypted);
+// Export / import key
+String keyString = AESUtil.exportKey(key);
+SecretKey restoredKey = AESUtil.importKeyFromString(keyString);
+
+// Other modes
+byte[] keyBytes = AESUtil.generateKeyBytes();
+String ecbCipher = AESUtil.encryptWithECB("Hello AES", keyBytes);
+String ecbPlain = AESUtil.decryptWithECB(ecbCipher, keyBytes);
 ```
 
-#### RSA Encryption and Decryption
+#### RSA Encryption, Decryption, and Signing
 
 ```java
-// Generate key pair
-RSAUtil.KeyPair keyPair = RSAUtil.generateKeyPair();
-System.out.println("Public key: " + keyPair.getPublicKey());
-System.out.println("Private key: " + keyPair.getPrivateKey());
+// Generate key pair (2048-bit by default)
+KeyPair keyPair = RSAUtil.generateKeyPair();
 
-// Encrypt
-String plaintext = "Hello RSA";
-String ciphertext = RSAUtil.encrypt(plaintext, keyPair.getPublicKey());
-System.out.println("Encrypted: " + ciphertext);
+// Encrypt with public key, decrypt with private key
+String ciphertext = RSAUtil.encryptByPublicKey("Hello RSA", keyPair.getPublic());
+String plaintext = RSAUtil.decryptByPrivateKey(ciphertext, keyPair.getPrivate());
 
-// Decrypt
-String decrypted = RSAUtil.decrypt(ciphertext, keyPair.getPrivateKey());
-System.out.println("Decrypted: " + decrypted);
+// Sign with private key, verify with public key
+String signature = RSAUtil.sign("Hello RSA", keyPair.getPrivate());
+boolean verified = RSAUtil.verify("Hello RSA", keyPair.getPublic(), signature);
 
-// Sign
-String signature = RSAUtil.sign(plaintext, keyPair.getPrivateKey());
-System.out.println("Signature: " + signature);
-
-// Verify signature
-boolean verified = RSAUtil.verify(plaintext, signature, keyPair.getPublicKey());
-System.out.println("Signature verification " + (verified ? "successful" : "failed"));
+// Import / export keys (Base64)
+String publicKeyStr = RSAUtil.exportPublicKey(keyPair.getPublic());
+String privateKeyStr = RSAUtil.exportPrivateKey(keyPair.getPrivate());
+PublicKey publicKey = RSAUtil.importPublicKey(publicKeyStr);
+PrivateKey privateKey = RSAUtil.importPrivateKey(privateKeyStr);
 ```
 
-#### Digest Algorithm
+#### Digest Algorithms
 
 ```java
-// MD5
+// MD5 / SHA family (hex lowercase strings)
 String md5 = DigestUtil.md5("Hello MD5");
-System.out.println("MD5: " + md5);
-
-// SHA-1
 String sha1 = DigestUtil.sha1("Hello SHA1");
-System.out.println("SHA-1: " + sha1);
-
-// SHA-256
 String sha256 = DigestUtil.sha256("Hello SHA256");
-System.out.println("SHA-256: " + sha256);
-
-// SHA-512
 String sha512 = DigestUtil.sha512("Hello SHA512");
-System.out.println("SHA-512: " + sha512);
+
+// File digest
+String fileMd5 = DigestUtil.md5File("D:/test.txt");
+
+// HMAC
+String hmac = DigestUtil.hmacSha256("Hello HMAC", "secret_key");
 ```
+
+#### DSA Signing
+
+```java
+// Generate key pair (2048-bit by default)
+KeyPair keyPair = DSAUtil.generateKeyPair();
+
+// Sign and verify
+String signature = DSAUtil.sign("Hello DSA", keyPair.getPrivate());
+boolean verified = DSAUtil.verify("Hello DSA", keyPair.getPublic(), signature);
+```
+
+> `io.github.jukejuke.tool.crypto.SecureUtil` is marked `@Deprecated`; use `AESUtil`, `RSAUtil`, `DigestUtil`, and `DSAUtil` instead.
 
 ### System Utilities
 
 #### Hosts File Management
 
-```java
-// Read Hosts file
-List<String> hosts = HostsFileManager.readHosts();
-System.out.println("Hosts file content:");
-for (String line : hosts) {
-    System.out.println(line);
-}
-
-// Add Hosts entry
-boolean added = HostsFileManager.addHost("127.0.0.1", "localhost");
-System.out.println("Hosts entry addition " + (added ? "successful" : "failed"));
-
-// Delete Hosts entry
-boolean removed = HostsFileManager.removeHost("127.0.0.1", "localhost");
-System.out.println("Hosts entry deletion " + (removed ? "successful" : "failed"));
-
-// Backup Hosts file
-HostsFileManager.backupHosts();
-System.out.println("Hosts file backup successful");
-```
-
-#### DNS Resolution Utility
+> Modifying the system Hosts file usually requires administrator privileges.
 
 ```java
-// DNS resolution
-List<String> ips = DnsResolver.resolve("www.example.com");
-System.out.println("DNS resolution results:");
-for (String ip : ips) {
-    System.out.println(ip);
-}
+// Default OS Hosts file, or pass a custom path
+HostsFileManager hostsFileManager = new HostsFileManager();
 
-// DNS over HTTPS query
-List<String> dohIps = DoHQuery.query("www.example.com");
-System.out.println("DoH query results:");
-for (String ip : dohIps) {
-    System.out.println(ip);
-}
+// Read the Hosts file
+List<String> hosts = hostsFileManager.readHostsFile();
+
+// Add / remove mappings
+boolean added = hostsFileManager.addHostMapping("127.0.0.1", "example.local");
+boolean removed = hostsFileManager.removeHostMapping("example.local");
+
+// Look up mappings
+String ip = hostsFileManager.findHostMapping("example.local");
+Map<String, String> all = hostsFileManager.getAllHostMappings();
+
+// Backup and restore
+String backupPath = hostsFileManager.backupHostsFile();
+hostsFileManager.restoreHostsFile(backupPath);
 ```
 
+#### DNS and IP Resolution Utilities
+
+```java
+// Resolve an A record using a specific DNS server
+List<String> ips = DnsResolver.resolveARecord("www.example.com", "8.8.8.8");
+
+// DNS over HTTPS query (dohHost is the service hostname)
+DoHQuery dohQuery = new DoHQuery();
+List<String> dohIps = dohQuery.query("dns.alidns.com", "www.example.com", "A");
+
+// DoH query through an HTTP proxy
+DoHWithHttpProxy proxyDoh = new DoHWithHttpProxy();
+List<String> proxyIps = proxyDoh.queryWithProxy("127.0.0.1", 7890,
+        "dns.alidns.com", "www.example.com", "A");
+
+// Resolve via dnsjava through a proxy
+List<String> dnsJavaIps = ProxyDnsResolver.resolveViaDnsJava("www.example.com",
+        "8.8.8.8", "127.0.0.1", 7890);
+
+// Local DNS resolution
+IPAddressResolver resolver = new IPAddressResolver();
+List<String> addressList = resolver.getIpAddresses("www.example.com");
+String firstIp = resolver.getFirstIpAddress("www.example.com");
+boolean resolvable = resolver.isResolvable("www.example.com");
+
+// Resolve domain IPs through a proxy
+ProxyIPAddressResolver proxyResolver = new ProxyIPAddressResolver("127.0.0.1", 7890);
+List<String> proxyAddressList = proxyResolver.getIpAddresses("www.example.com");
+```
 
 #### Process Management
 
 ```java
-// Get process manager
-ProcessManager processManager = ProcessManagerFactory.getProcessManager();
+// Create a process manager for the current OS (taskkill on Windows, kill on Linux)
+ProcessManager processManager = ProcessManagerFactory.createProcessManager(
+        "C:/Windows/System32/notepad.exe", "notepad.exe");
 
-// Start process
-Process process = processManager.startProcess("notepad.exe");
-System.out.println("Process started successfully, PID: " + processManager.getProcessId(process));
+// Start, check, restart, and stop
+boolean started = processManager.start();
+boolean running = processManager.isRunning();
+processManager.restart();
+boolean stopped = processManager.stop();
 
-// Check if process is running
-boolean isRunning = processManager.isProcessRunning(process);
-System.out.println("Is process running: " + isRunning);
+// Execute a command and return its output
+String output = ProcessManagerFactory.executeCommand("echo hello");
+```
 
-// Terminate process
-processManager.stopProcess(process);
-System.out.println("Process terminated successfully");
+### Database Tools
+
+#### MySQL Utility (Static, Single Data Source)
+
+> Add `mysql:mysql-connector-java` and `com.zaxxer:HikariCP` yourself.
+
+```java
+// Option 1: initialize from the default config file mysql-template.properties
+MysqlUtils.init();
+
+// Option 2: initialize from a classpath config file
+MysqlUtils.init("mysql.properties");
+
+// Option 3: initialize with a config object
+MysqlConfig config = new MysqlConfig();
+config.setUrl("jdbc:mysql://localhost:3306/test?useSSL=false&serverTimezone=Asia/Shanghai");
+config.setUser("root");
+config.setPass("password");
+config.setShowSql(true);
+config.setFormatSql(true);
+config.setShowParams(true);
+config.setMaximumPoolSize(10);
+MysqlUtils.init(config);
+
+// Update
+int affectedRows = MysqlUtils.update("INSERT INTO users(name, age) VALUES (?, ?)", "Zhang San", 25);
+
+// Query list
+List<Map<String, Object>> users = MysqlUtils.selectList("SELECT * FROM users WHERE age > ?", 18);
+
+// Query single row
+Map<String, Object> user = MysqlUtils.selectOne("SELECT * FROM users WHERE id = ?", 1);
+
+// Execute SQL read from a file / classpath resource
+List<Map<String, Object>> fileResult = MysqlUtils.selectListFromFile("D:/sql/query.sql");
+List<Map<String, Object>> resourceResult = MysqlUtils.selectListFromResource("sql/query.sql");
+int updated = MysqlUtils.updateFromResource("sql/update.sql", 1);
+
+// Shut down the connection pool
+MysqlUtils.shutdown();
+```
+
+#### Multi-Data-Source Utility (Instance-Based)
+
+`DatabaseConfig`, `DatabaseClient`, and `DatabaseManager` are instance-based and can manage multiple database connections at the same time.
+
+```java
+// Build configuration (or use new DatabaseConfig().loadFromClasspath("database.properties"))
+DatabaseConfig config = DatabaseConfig.builder()
+        .url("jdbc:mysql://localhost:3306/test?useSSL=false&serverTimezone=Asia/Shanghai")
+        .user("root")
+        .pass("password")
+        .showSql(true)
+        .formatSql(true)
+        .showParams(true)
+        .maximumPoolSize(10)
+        .build();
+
+// Create a database client
+DatabaseClient client = new DatabaseClient(config);
+
+int affectedRows = client.update("INSERT INTO users(name, age) VALUES (?, ?)", "Zhang San", 25);
+List<Map<String, Object>> users = client.selectList("SELECT * FROM users WHERE age > ?", 18);
+Map<String, Object> user = client.selectOne("SELECT * FROM users WHERE id = ?", 1);
+
+// Close the client connection pool
+client.close();
+
+// Multi-data-source management
+DatabaseManager manager = new DatabaseManager();
+manager.register("main", config);
+manager.register("report", new DatabaseClient("jdbc:mysql://localhost:3306/report", "root", "password"));
+
+DatabaseClient mainClient = manager.get("main");
+Set<String> names = manager.names();
+
+manager.close("report");
+manager.closeAll();
+```
+
+`DatabaseConfig` can also load from a properties file. Supported keys: `url`, `user`, `pass`, `showSql`, `formatSql`, `showParams`, `sqlLevel`, `minimumIdle`, `maximumPoolSize`, `connectionTimeout`, `idleTimeout`, `maxLifetime`, `connectionTestQuery`, `connectionTestOnBorrow`.
+
+### Image Processing Utility
+
+Provides image compression and resizing:
+
+```java
+// Compress image (keep dimensions, default quality 0.8)
+boolean success = ImageUtils.compressImage("input.jpg", "output.jpg");
+
+// Custom quality
+boolean success2 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.7f);
+
+// Custom max width (proportional scaling)
+boolean success3 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920);
+
+// Custom max width and height
+boolean success4 = ImageUtils.compressImage("input.jpg", "output.jpg", 0.8f, 1920, 1080);
+
+// Compress to a target size (KB)
+boolean success5 = ImageUtils.compressImageToSize("input.jpg", "output.jpg", 500);
+```
+
+### Math Utilities
+
+Provides `BigDecimalMath` plus wrapper-type utilities `DoubleMath`, `FloatMath`, `IntegerMath`, and `LongMath`:
+
+```java
+BigDecimal a = new BigDecimal("10.5");
+BigDecimal b = new BigDecimal("3.2");
+
+// Arithmetic
+BigDecimal sum = BigDecimalMath.add(a, b);
+BigDecimal diff = BigDecimalMath.subtract(a, b);
+BigDecimal product = BigDecimalMath.multiply(a, b);
+BigDecimal quotient = BigDecimalMath.divide(a, b);
+BigDecimal quotient2 = BigDecimalMath.divide(a, b, 4);
+BigDecimal remainder = BigDecimalMath.remainder(a, b);
+
+// Comparisons
+boolean greater = BigDecimalMath.greaterThan(a, b);
+boolean less = BigDecimalMath.lessThan(a, b);
+boolean equal = BigDecimalMath.equals(a, b);
+
+// Rounding, max/min, power
+BigDecimal rounded = BigDecimalMath.round(a, 2);
+BigDecimal max = BigDecimalMath.max(a, b);
+BigDecimal min = BigDecimalMath.min(a, b);
+BigDecimal pow = BigDecimalMath.pow(a, 2);
+
+// Conversions
+BigDecimal bd = BigDecimalMath.toBigDecimal("123.45");
+int intValue = BigDecimalMath.toInt(bd);
+double doubleValue = BigDecimalMath.toDouble(bd);
+String plain = BigDecimalMath.toPlainString(bd);
+
+// Wrapper-type utilities
+Double d = DoubleMath.add(0.1, 0.2);
+Integer i = IntegerMath.multiply(3, 4);
+```
+
+### ZIP Compression Utility
+
+Provides compression and decompression for files and directories:
+
+```java
+// Compress a single file
+boolean success = ZipUtils.zipFile("file.txt", "file.zip");
+
+// Compress a directory
+boolean success2 = ZipUtils.zipDirectory("documents/", "documents.zip");
+
+// Compress multiple files or directories
+String[] sources = {"file1.txt", "file2.txt", "images/"};
+boolean success3 = ZipUtils.zipFiles(sources, "archive.zip");
+
+// Extract a ZIP file
+boolean success4 = ZipUtils.unzip("archive.zip", "dest/");
+
+// Custom charset (useful for non-ASCII file names)
+boolean success5 = ZipUtils.zipFile("file.txt", "file.zip", StandardCharsets.UTF_8);
+boolean success6 = ZipUtils.unzip("archive.zip", "dest/", StandardCharsets.UTF_8);
 ```
 
 ### License Management
 
-#### Hardware Information Acquisition
+#### Hardware Information
 
 ```java
-// Get hardware information
-String hardwareId = HardwareUtils.getHardwareId();
-System.out.println("Hardware ID: " + hardwareId);
-
-// Get CPU ID
-String cpuId = HardwareUtils.getCpuId();
-System.out.println("CPU ID: " + cpuId);
-
-// Get disk ID
-String diskId = HardwareUtils.getDiskId();
-System.out.println("Disk ID: " + diskId);
-
-// Get MAC address
-String macAddress = HardwareUtils.getMacAddress();
-System.out.println("MAC address: " + macAddress);
+// Hardware information
+String hardwareId = HardwareUtils.generateHardwareId();
+String cpuSerial = HardwareUtils.getCpuSerial();
+String diskSerial = HardwareUtils.getHardDiskSerial();
+List<String> macAddresses = HardwareUtils.getMacAddresses();
+String firstMac = HardwareUtils.getFirstMacAddress();
+String osName = HardwareUtils.getOsName();
 ```
 
 #### License Generation and Verification
 
-```java
-// Generate license
-String hardwareId = HardwareUtils.getHardwareId();
-String license = LicenseUtils.generateLicense(hardwareId, 365); // 365 days validity
-System.out.println("Generated license: " + license);
+> When using HMAC, the secret must be at least 256 bits (32 bytes); you can also construct `LicenseUtils` with RSA keys.
 
-// Verify license
-LicenseInfo licenseInfo = LicenseUtils.verifyLicense(license, hardwareId);
-if (licenseInfo.isValid()) {
-    System.out.println("License is valid");
-    System.out.println("Valid until: " + licenseInfo.getExpiryDate());
-} else {
-    System.out.println("License is invalid: " + licenseInfo.getErrorMessage());
-}
+```java
+String secret = "your_256_bit_secret_key_at_least_32_bytes";
+LicenseUtils licenseUtils = new LicenseUtils(secret);
+
+// Build license information
+LicenseInfo licenseInfo = new LicenseInfo();
+licenseInfo.setProductName("MyApp");
+licenseInfo.setProductVersion("1.0.0");
+licenseInfo.setLicensee("Some Company");
+licenseInfo.setHardwareId(HardwareUtils.generateHardwareId());
+licenseInfo.setExpirationDate(DateUtil.addDays(new Date(), 365)); // Valid for 365 days
+
+// Generate license code
+String licenseCode = licenseUtils.generateLicense(licenseInfo);
+
+// Validate license code
+boolean valid = licenseUtils.validateLicense(licenseCode);
+
+// Parse license information
+LicenseInfo parsed = licenseUtils.parseLicense(licenseCode);
+
+// Check hardware binding, feature flags, and expiration
+boolean hardwareMatched = licenseUtils.validateHardwareBinding(licenseCode, HardwareUtils.generateHardwareId());
+boolean hasFeature = licenseUtils.hasFeature(licenseCode, "report");
+Date expirationDate = licenseUtils.getExpirationTime(licenseCode);
+
+// Generate a simple license
+String simpleLicense = licenseUtils.generateSimpleLicense("MyApp", "Some Company", DateUtil.addDays(new Date(), 30));
 ```
 
 ### API Response Wrapper
+
+> The unified response wrapper lives in `io.github.jukejuke.api`; `ApiResponse`, `ResponseStatus`, and `ResponseUtils` in `io.github.jukejuke.tool.response` are marked `@Deprecated`. Use the `api` package instead.
 
 #### Unified Response Result
 
 ```java
 // Success response
 ApiResponse<String> successResponse = ApiResponse.success("Operation successful");
-System.out.println("Success response: " + successResponse);
+ApiResponse<Void> emptyResponse = ApiResponse.success();
 
 // Failure response
 ApiResponse<String> failResponse = ApiResponse.fail(ApiCode.INTERNAL_SERVER_ERROR, "Operation failed");
-System.out.println("Failure response: " + failResponse);
+ApiResponse<String> failByCode = ApiResponse.fail(ApiCode.BAD_REQUEST);
+ApiResponse<String> failCustom = ApiResponse.fail(500, "Custom error");
 
 // Response with data
 User user = new User(1, "Zhang San", 25, "zhangsan@example.com");
 ApiResponse<User> dataResponse = ApiResponse.success(user);
-System.out.println("Response with data: " + dataResponse);
+
+// Access fields
+System.out.println(dataResponse.getCode());
+System.out.println(dataResponse.getMessage());
+System.out.println(dataResponse.getData());
 ```
 
-#### Pagination Response
+#### Pagination Request and Response
 
 ```java
+// Pagination request
+PageRequest pageRequest = PageRequest.of(1, 10);
+int offset = pageRequest.getOffset();
+PageRequest sortedRequest = PageRequest.of(1, 20, "create_time", "DESC");
+
 // Pagination response
 List<User> userList = new ArrayList<>();
 userList.add(new User(1, "Zhang San", 25, "zhangsan@example.com"));
 userList.add(new User(2, "Li Si", 30, "lisi@example.com"));
 
-PageResponse<User> pageResponse = PageResponse.success(userList, 1, 10, 2);
-System.out.println("Pagination response: " + pageResponse);
+PageResponse<User> pageResponse = PageResponse.of(100, 10, 1, userList);
 System.out.println("Total records: " + pageResponse.getTotal());
-System.out.println("Records per page: " + pageResponse.getSize());
-System.out.println("Current page: " + pageResponse.getCurrent());
+System.out.println("Page size: " + pageResponse.getPageSize());
+System.out.println("Current page: " + pageResponse.getPageNum());
 System.out.println("Total pages: " + pageResponse.getPages());
-System.out.println("Data list: " + pageResponse.getRecords());
+System.out.println("Data list: " + pageResponse.getList());
+
+// Wrap in ApiResponse
+ApiResponse<PageResponse<User>> wrapped = pageResponse.toApiResponse();
 ```
 
 ## Project Structure
@@ -1048,15 +1299,20 @@ System.out.println("Data list: " + pageResponse.getRecords());
 ### Core Modules
 
 - **Geocoding Service**: `src/main/java/io/github/jukejuke/map/`
-  - Amap: `amap/` directory
+  - Amap: `amap/` directory (POI search in `amap/poi2/`)
   - Tianditu: `tianditu/` directory
-  - Coordinate conversion utility: `util/` directory
+  - Local coordinate conversion: `util/` directory
+
+- **WeCom API**: `src/main/java/io/github/jukejuke/wecom/`
+  - Access token: `auth/` directory
+  - Customer service (kf): `kf/` directory
 
 - **General Utilities**: `src/main/java/io/github/jukejuke/tool/`
   - Annotation utility: `annotation/` directory
   - Bean conversion utility: `bean/` directory
   - Configuration file processing: `config/` directory
-  - Encryption and decryption utility: `crypto/` directory
+  - Encryption and decryption utility: `crypto/` directory (`aes/`, `rsa/`, `digest/`, `dsa/`)
+  - Database tools: `database/` directory
   - Date and time processing: `date/` directory
   - DNS resolution utility: `dns/` directory
   - Excel utility: `excel/` directory
@@ -1065,33 +1321,27 @@ System.out.println("Data list: " + pageResponse.getRecords());
   - Freemarker template: `freemarker/` directory
   - HTTP request: `http/` directory
   - ID generation: `id/` directory
+  - Image processing: `image/` directory
+  - IP resolution: `ip/` directory
   - JWT token: `jwt/` directory
   - License management: `license/` directory
   - Logging utility: `log/` directory
   - Email utility: `mail/` directory
-  - Response wrapper: `response/` directory
+  - Math calculation: `math/` directory
+  - MySQL utility: `mysql/` directory
+  - Response wrapper (deprecated): `response/` directory
   - String processing: `string/` directory
   - URL processing: `url/` directory
-  - Image processing: `image/` directory
-  - Math calculation: `math/` directory
   - ZIP compression: `zip/` directory
 
 - **Qiniu Cloud Object Storage**: `src/main/java/io/github/jukejuke/qiniu/`
 
 - **API Response Wrapper**: `src/main/java/io/github/jukejuke/api/`
 
-- **MySQL Utility**: `src/main/java/io/github/jukejuke/tool/mysql/`
-
-- **Image Processing**: `src/main/java/io/github/jukejuke/tool/image/`
-
-- **Math Calculation**: `src/main/java/io/github/jukejuke/tool/math/`
-
-- **ZIP Compression**: `src/main/java/io/github/jukejuke/tool/zip/`
-
 ### Test Module
 
 - **Test Code**: `src/test/java/io/github/jukejuke/`
-  - Contains test cases and example code for each module
+  - Contains test cases and example code for each module (some `*Example` classes provide `main` method demos)
 
 ## FAQ and Solutions
 
@@ -1103,13 +1353,17 @@ System.out.println("Data list: " + pageResponse.getRecords());
 1. Check if API key is correct
 2. Check if network connection is normal
 3. Check if request parameters meet API requirements
-4. Refer to API documentation to understand error code meanings
+4. Inspect `status` and `info` / `msg` fields in the response for error details
 
 ### Excel Utility
 
 **Problem**: Memory overflow when exporting large amounts of data
 
 **Solution**: Use streaming export methods `exportWithAnnotationStreaming` or `exportWithStream`. These methods use SXSSFWorkbook, which writes data to temporary files to avoid memory overflow.
+
+**Problem**: `NoClassDefFoundError: org/apache/poi/...`
+
+**Solution**: POI is declared as `provided`; add `poi` and `poi-ooxml` to your project.
 
 ### HTTP Utility
 
@@ -1118,25 +1372,38 @@ System.out.println("Data list: " + pageResponse.getRecords());
 **Solution**:
 1. Check if network connection is normal
 2. Check if target server is accessible
-3. Consider increasing timeout (currently default 15 seconds)
+3. Note that `HttpUtil` disables JVM-wide SSL verification for `HttpsURLConnection` defaults internally. If your production environment requires TLS verification, use OkHttp directly instead
+
+### WeCom API
+
+**Problem**: API call returns an error code
+
+**Solution**:
+1. Verify `corpId` and `corpSecret`, and ensure `access_token` is not expired
+2. Check that the application has permission for the API
+3. Inspect `errcode` and `errmsg` in the response
+
+### Database Tools
+
+**Problem**: `NoClassDefFoundError: com/zaxxer/hikari/HikariDataSource`
+
+**Solution**: Add `mysql:mysql-connector-java` and `com.zaxxer:HikariCP` to your project.
 
 ### Qiniu Cloud Utility
 
 **Problem**: File upload failed
 
 **Solution**:
-1. Check if Qiniu Cloud configuration is correct (Access Key, Secret Key, Bucket, etc.)
+1. Check if Qiniu Cloud configuration is correct (Access Key, Secret Key, Bucket, Region, etc.)
 2. Check if network connection is normal
 3. Check if file exists and is readable
-4. Refer to Qiniu Cloud documentation to understand error code meanings
+4. Refer to Qiniu Cloud documentation for error codes
 
 ## Summary
 
-JK Tool is a feature-rich Java utility library that provides geocoding services, coordinate conversion, general utilities, Qiniu Cloud object storage tools, encryption and decryption tools, system utilities, and API response wrappers. This project is designed to be simple and easy to use, suitable for various Java application scenarios.
+JK Tool is a feature-rich Java utility library providing geocoding services, coordinate conversion, WeCom APIs, general utilities, Qiniu Cloud object storage tools, encryption and decryption tools, system utilities, database tools, and API response wrappers. This project is designed to be simple and easy to use, suitable for various Java application scenarios.
 
 Through this documentation, you should have an understanding of JK Tool's main features and usage methods. If you encounter any problems during use, please refer to the FAQ and Solutions section, or check the project's test code and example code.
-
-Hope JK Tool can help with your Java project development!
 
 ## License
 
