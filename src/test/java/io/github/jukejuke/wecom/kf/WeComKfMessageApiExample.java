@@ -1,0 +1,79 @@
+package io.github.jukejuke.wecom.kf;
+
+import okhttp3.OkHttpClient;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * 企业微信读取客服消息和事件使用示例
+ *
+ * @author yaosh
+ * @date 2026-12-31
+ */
+public class WeComKfMessageApiExample {
+
+    /**
+     * 演示分页拉取客服消息和事件并打印关键信息
+     *
+     * @param args 未使用
+     */
+    public static void main(String[] args) {
+        // 替换为真实的企业微信接口凭证和客服账号ID
+        String accessToken = "DplTwU_y46jlpIb6FGNxd-s_RwjUBgI41xvayiTbvwNoIzYYBysSSPeTH_notHlJlp_8mbi13gE2vSuZCdwHyTyUo2oGIcerrMkm8-ju1-VMcvSoCg4FuFqBJQhJe4USPzxd4xGH6VFLosQJrUE3Ase03nZ9T7Zvswq9TtVjm3OWq38HdN3ootztJyAG-lrN9ZW54KX0ay826k0MGO1KCg";
+        String openKfid = "wk8C8aEAAABZWN2BIMsi0vHpuuSDVr-g";
+
+        // 创建接口实例，可传入自定义 OkHttpClient
+        WeComKfMessageApi api = new WeComKfMessageApi(new OkHttpClient());
+
+        String cursor = null;
+        String token = null;
+        try {
+            while (true) {
+                // 第一次不传游标和令牌，后续使用上一次返回的 next_cursor 继续拉取
+                WeComKfMessageApi.SyncMsgResponse response =
+                        api.syncMessages(accessToken, openKfid, cursor, token, 1000, 0);
+                if (response.getErrcode() == null || response.getErrcode() != 0) {
+                    System.out.println("拉取失败，errcode: " + response.getErrcode()
+                            + "，errmsg: " + response.getErrmsg());
+                    break;
+                }
+                printMessages(response.getMsgList());
+                if (response.getHasMore() == null || response.getHasMore() == 0) {
+                    break;
+                }
+                cursor = response.getNextCursor();
+                token = null;
+            }
+        } catch (IllegalArgumentException e) {
+            System.err.println("参数错误: " + e.getMessage());
+        } catch (IOException e) {
+            System.err.println("请求异常: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 打印消息列表关键信息
+     *
+     * @param messages 消息列表
+     */
+    private static void printMessages(List<WeComKfMessageApi.Message> messages) {
+        if (messages == null || messages.isEmpty()) {
+            System.out.println("消息列表为空");
+            return;
+        }
+        for (WeComKfMessageApi.Message message : messages) {
+            StringBuilder line = new StringBuilder();
+            line.append("msgid: ").append(message.getMsgid())
+                    .append("，类型: ").append(message.getMsgType())
+                    .append("，发送时间: ").append(message.getSendTime());
+            if (message.getText() != null) {
+                line.append("，文本内容: ").append(message.getText().getContent());
+            }
+            if (message.getEvent() != null) {
+                line.append("，事件类型: ").append(message.getEvent().getEventType());
+            }
+            System.out.println(line);
+        }
+    }
+}

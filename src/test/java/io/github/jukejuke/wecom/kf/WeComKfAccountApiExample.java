@@ -20,7 +20,7 @@ public class WeComKfAccountApiExample {
      */
     public static void main(String[] args) {
         // 替换为真实的企业微信接口凭证
-        String accessToken = "RdFdU5addaJQk5MF2TG3zSEQdPmcXYJ7ytRafobsTyhIKoiU1r4cgtRyHyQHIUWGmMjLN1qLuj-vvqtXZQwdkVbLHy6TtwXnCQvbrWXyv7vwqFG0GYHc7Qk2cacX6pN059wcYS-X1mL9SIir4JgkErMkRxactTsP_EtEA4pRtKMJ1UlO6eLmeL_2tQRLXsu2qV4_FK4pmx7a97n7tUbm7g";
+        String accessToken = "DplTwU_y46jlpIb6FGNxd-s_RwjUBgI41xvayiTbvwNoIzYYBysSSPeTH_notHlJlp_8mbi13gE2vSuZCdwHyTyUo2oGIcerrMkm8-ju1-VMcvSoCg4FuFqBJQhJe4USPzxd4xGH6VFLosQJrUE3Ase03nZ9T7Zvswq9TtVjm3OWq38HdN3ootztJyAG-lrN9ZW54KX0ay826k0MGO1KCg";
 
         // 创建接口实例，可传入自定义 OkHttpClient
         WeComKfAccountApi api = new WeComKfAccountApi(new OkHttpClient());
